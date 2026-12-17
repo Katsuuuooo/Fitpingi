@@ -1,0 +1,35 @@
+# Teamwork / Agent State Metadata (MANDATORY — never commit)
+.agents/
+
+# Dependencies & Build Artifacts
+node_modules/
+.expo/
+dist/
+web-build/
+*.tsbuildinfo
+coverage/
+
+# Expo Continuous Native Generation (CNG) generated native dirs
+/ios
+/android
+
+# Environment & Secrets (only .env.example is committed)
+.env
+.env.*
+!.env.example
+
+# Native Signing / Keys / Provisioning
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
+*.orig.*
+
+# Supabase Local CLI / Temp
+supabase/.temp/
+supabase/.branches/
+
+# OS / Editor
+.DS_Store
+Thumbs.db
