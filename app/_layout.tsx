@@ -16,11 +16,14 @@ import * as SplashScreen from 'expo-splash-screen';
 import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { KeyboardProvider } from 'react-native-keyboard-controller';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { ActionButton, StatusBanner } from '@/components/ui';
 import { initializeDatabase } from '@/db/client';
+import { seedExercisesIfNeeded } from '@/db/seed/seedExercises';
 import { AuthProvider, useAuth } from '@/features/auth/AuthProvider';
+import { configureRestNotifications } from '@/features/workouts/restTimerService';
 import { initAuthStorage } from '@/storage/mmkv';
 import { spacing } from '@/theme/tokens';
 import { ThemeProvider, useTheme } from '@/theme/ThemeProvider';
@@ -114,6 +117,41 @@ function RootNavigator() {
           headerBackTitle: 'Zurück',
         }}
       />
+      <Stack.Screen
+        name="exercises/picker"
+        options={{
+          title: 'Übungen',
+          headerBackTitle: 'Zurück',
+        }}
+      />
+      <Stack.Screen
+        name="exercises/create"
+        options={{
+          title: 'Eigene Übung',
+          headerBackTitle: 'Zurück',
+        }}
+      />
+      <Stack.Screen
+        name="templates/[templateId]"
+        options={{
+          title: 'Vorlage bearbeiten',
+          headerBackTitle: 'Zurück',
+        }}
+      />
+      <Stack.Screen
+        name="workout/active"
+        options={{
+          title: 'Aktives Training',
+          headerBackTitle: 'Zurück',
+        }}
+      />
+      <Stack.Screen
+        name="workout/summary/[sessionId]"
+        options={{
+          title: 'Zusammenfassung',
+          headerBackTitle: 'Fertig',
+        }}
+      />
     </Stack>
   );
 }
@@ -140,7 +178,11 @@ export default function RootLayout() {
       setInitError(null);
       setInfraReady(false);
       try {
-        await Promise.all([initializeDatabase(), initAuthStorage()]);
+        await Promise.all([
+          initializeDatabase().then(() => seedExercisesIfNeeded()),
+          initAuthStorage(),
+        ]);
+        void configureRestNotifications();
         if (!cancelled) {
           setInfraReady(true);
         }
@@ -177,24 +219,24 @@ export default function RootLayout() {
     }
   }, [splashCanHide]);
 
-  // Exact provider nesting order:
-  // SafeAreaProvider -> GestureHandlerRootView -> BottomSheetModalProvider -> ThemeProvider -> AuthProvider -> Stack.
   return (
     <SafeAreaProvider>
       <GestureHandlerRootView style={styles.root}>
-        <BottomSheetModalProvider>
-          <ThemeProvider>
-            {initError !== null ? (
-              <BootErrorScreen message={initError} onRetry={handleRetry} />
-            ) : !fontsReady || !infraReady ? (
-              <BootLoadingScreen />
-            ) : (
-              <AuthProvider>
-                <RootNavigator />
-              </AuthProvider>
-            )}
-          </ThemeProvider>
-        </BottomSheetModalProvider>
+        <KeyboardProvider>
+          <BottomSheetModalProvider>
+            <ThemeProvider>
+              {initError !== null ? (
+                <BootErrorScreen message={initError} onRetry={handleRetry} />
+              ) : !fontsReady || !infraReady ? (
+                <BootLoadingScreen />
+              ) : (
+                <AuthProvider>
+                  <RootNavigator />
+                </AuthProvider>
+              )}
+            </ThemeProvider>
+          </BottomSheetModalProvider>
+        </KeyboardProvider>
       </GestureHandlerRootView>
     </SafeAreaProvider>
   );

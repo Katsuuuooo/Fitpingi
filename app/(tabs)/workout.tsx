@@ -1,49 +1,390 @@
-import { Dumbbell } from 'lucide-react-native';
-import React from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { BottomSheetModal, BottomSheetTextInput } from '@gorhom/bottom-sheet';
+import { useFocusEffect, useRouter } from 'expo-router';
+import {
+  ChevronRight,
+  Clock,
+  Dumbbell,
+  Play,
+  Plus,
+  Search,
+} from 'lucide-react-native';
+import React, { useCallback, useRef, useState } from 'react';
+import {
+  Alert,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 
-import { HairlineCard, StatusBanner } from '@/components/ui';
-import { SCREEN_MARGIN, spacing } from '@/theme/tokens';
+import {
+  ActionButton,
+  BottomSheetShell,
+  HairlineCard,
+  MuscleChip,
+  StatusBanner,
+} from '@/components/ui';
+import { MUSCLE_LABELS_DE } from '@/domain/muscles';
+import { formatRestDuration } from '@/domain/workouts/prAndVolume';
+import { useAuth } from '@/features/auth/AuthProvider';
+import {
+  createTemplate,
+  listTemplates,
+  type TemplateSummaryItem,
+} from '@/features/workouts/templateRepo';
+import {
+  getActiveSession,
+  listRecentCompletedSessions,
+  startFreeSession,
+  startSessionFromTemplate,
+  type ActiveSessionDetail,
+  type RecentSessionSummary,
+} from '@/features/workouts/workoutRepo';
+import { MIN_TOUCH_TARGET, radii, SCREEN_MARGIN, spacing } from '@/theme/tokens';
 import { useTheme } from '@/theme/ThemeProvider';
 import { typography } from '@/theme/typography';
 
-export default function WorkoutPlaceholderScreen() {
+export default function WorkoutTabScreen() {
   const { tokens } = useTheme();
+  const { userId } = useAuth();
+  const router = useRouter();
+  const createSheetRef = useRef<BottomSheetModal>(null);
+
+  const [activeSession, setActiveSession] =
+    useState<ActiveSessionDetail | null>(null);
+  const [templates, setTemplates] = useState<TemplateSummaryItem[]>([]);
+  const [recentSessions, setRecentSessions] = useState<RecentSessionSummary[]>(
+    [],
+  );
+  const [newTplName, setNewTplName] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const reload = useCallback(async () => {
+    if (!userId) return;
+    try {
+      const [active, tpls, recent] = await Promise.all([
+        getActiveSession(userId),
+        listTemplates(userId),
+        listRecentCompletedSessions(userId, 10),
+      ]);
+      setActiveSession(active);
+      setTemplates(tpls);
+      setRecentSessions(recent);
+    } catch {
+      // Keep prior state on transient read failure.
+    }
+  }, [userId]);
+
+  useFocusEffect(
+    useCallback(() => {
+      void reload();
+    }, [reload]),
+  );
+
+  const handleStartFree = async () => {
+    if (!userId || busy) return;
+    setBusy(true);
+    try {
+      await startFreeSession(userId, 'Freies Training');
+      router.push('/workout/active');
+    } catch (error) {
+      Alert.alert(
+        'Fehler',
+        error instanceof Error
+          ? error.message
+          : 'Training konnte nicht gestartet werden.',
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleStartTemplate = async (templateId: string) => {
+    if (!userId || busy) return;
+    if (activeSession) {
+      router.push('/workout/active');
+      return;
+    }
+    setBusy(true);
+    try {
+      await startSessionFromTemplate(userId, templateId);
+      router.push('/workout/active');
+    } catch (error) {
+      Alert.alert(
+        'Fehler',
+        error instanceof Error
+          ? error.message
+          : 'Vorlage konnte nicht gestartet werden.',
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleCreateTemplate = async () => {
+    if (!userId || busy) return;
+    const trimmed = newTplName.trim();
+    if (trimmed.length === 0) {
+      Alert.alert('Name fehlt', 'Bitte gib einen Namen für die Vorlage ein.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const id = await createTemplate(userId, trimmed);
+      setNewTplName('');
+      createSheetRef.current?.dismiss();
+      router.push(`/templates/${id}`);
+    } catch (error) {
+      Alert.alert(
+        'Fehler',
+        error instanceof Error
+          ? error.message
+          : 'Vorlage konnte nicht angelegt werden.',
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
 
   return (
-    <ScrollView
-      style={{ backgroundColor: tokens.canvas }}
-      contentContainerStyle={styles.content}
-    >
-      <View style={styles.header}>
-        <Text style={[styles.title, { color: tokens.inkBlack }]}>Training</Text>
-        <Text style={[styles.subtitle, { color: tokens.inkSecondary }]}>
-          Minimaler Platzhalter für Schritt C.1.
-        </Text>
-      </View>
-
-      <HairlineCard>
-        <View style={styles.row}>
-          <Dumbbell size={20} strokeWidth={1.75} color={tokens.inkSecondary} />
-          <View style={styles.copy}>
-            <Text style={[styles.cardTitle, { color: tokens.ink }]}>
-              Workout-Logger folgt in C.2
-            </Text>
-            <Text style={[styles.bodySm, { color: tokens.inkSecondary }]}>
-              Übungskatalog (FTS5), eigene Übungen, Vorlagen, fortsetzbare
-              Sessions, unilaterale L | R-Split-Blöcke, PRs und Pausentimer
-              werden im nächsten Unterkapitel umgesetzt.
-            </Text>
-          </View>
+    <>
+      <ScrollView
+        style={{ backgroundColor: tokens.canvas }}
+        contentContainerStyle={styles.content}
+      >
+        <View style={styles.header}>
+          <Text style={[styles.title, { color: tokens.inkBlack }]}>Training</Text>
+          <Text style={[styles.subtitle, { color: tokens.inkSecondary }]}>
+            Vorlagen, freies Training und Offline-Übungskatalog.
+          </Text>
         </View>
-      </HairlineCard>
 
-      <StatusBanner
-        variant="info"
-        label="C.1-Umfang eingehalten"
-        description="Noch keine Trainingsdaten oder Übungslisten in diesem Schritt aktiv."
-      />
-    </ScrollView>
+        {activeSession ? (
+          <HairlineCard>
+            <View style={styles.activeCard}>
+              <StatusBanner
+                variant="accent"
+                icon={Dumbbell}
+                label="Aktive Session läuft"
+                description={`${activeSession.title} · ${activeSession.exercises.length} Übung(en)`}
+              />
+              <ActionButton
+                variant="primary"
+                label="Training fortsetzen"
+                onPress={() => router.push('/workout/active')}
+              />
+            </View>
+          </HairlineCard>
+        ) : (
+          <ActionButton
+            variant="primary"
+            label="Freies Training starten"
+            loading={busy}
+            onPress={() => void handleStartFree()}
+          />
+        )}
+
+        {/* Exercise catalog quick entry */}
+        <HairlineCard padding="compact">
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Übungskatalog durchsuchen"
+            onPress={() => router.push('/exercises/picker')}
+            style={({ pressed }) => [
+              styles.linkRow,
+              { opacity: pressed ? 0.75 : 1 },
+            ]}
+          >
+            <View style={styles.linkLeft}>
+              <Search size={18} strokeWidth={1.75} color={tokens.ink} />
+              <View>
+                <Text style={[styles.rowTitle, { color: tokens.ink }]}>
+                  Übungskatalog & eigene Übungen
+                </Text>
+                <Text style={[styles.caption, { color: tokens.inkMuted }]}>
+                  Offline-Volltextsuche (DE / EN) · 15 Muskelgruppen
+                </Text>
+              </View>
+            </View>
+            <ChevronRight size={18} strokeWidth={1.75} color={tokens.inkMuted} />
+          </Pressable>
+        </HairlineCard>
+
+        {/* Templates section */}
+        <View style={styles.section}>
+          <View style={styles.sectionHeader}>
+            <Text style={[styles.sectionTitle, { color: tokens.inkBlack }]}>
+              Vorlagen
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Neue Vorlage erstellen"
+              onPress={() => createSheetRef.current?.present()}
+              style={({ pressed }) => [
+                styles.smallAddBtn,
+                {
+                  backgroundColor: tokens.card,
+                  borderColor: tokens.hairlineStrong,
+                  opacity: pressed ? 0.8 : 1,
+                },
+              ]}
+            >
+              <Plus size={16} strokeWidth={2} color={tokens.ink} />
+              <Text style={[styles.smallAddText, { color: tokens.ink }]}>
+                Neue Vorlage
+              </Text>
+            </Pressable>
+          </View>
+
+          {templates.length === 0 ? (
+            <HairlineCard>
+              <Text style={[styles.emptyText, { color: tokens.inkSecondary }]}>
+                Noch keine Trainingsvorlagen angelegt. Erstelle deine erste
+                Vorlage oder starte ein freies Training.
+              </Text>
+            </HairlineCard>
+          ) : (
+            <View style={styles.listGap}>
+              {templates.map((tpl) => (
+                <HairlineCard key={tpl.id} padding="compact">
+                  <View style={styles.tplCard}>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`Vorlage ${tpl.name} bearbeiten`}
+                      onPress={() => router.push(`/templates/${tpl.id}`)}
+                      style={({ pressed }) => [
+                        styles.tplMain,
+                        { opacity: pressed ? 0.75 : 1 },
+                      ]}
+                    >
+                      <Text style={[styles.rowTitle, { color: tokens.ink }]}>
+                        {tpl.name}
+                      </Text>
+                      <Text style={[styles.monoMeta, { color: tokens.inkMuted }]}>
+                        {tpl.exerciseCount} Übungen
+                      </Text>
+                      {tpl.muscleTags.length > 0 ? (
+                        <View style={styles.tagRow}>
+                          {tpl.muscleTags.map((m) => (
+                            <MuscleChip key={m} label={MUSCLE_LABELS_DE[m]} />
+                          ))}
+                        </View>
+                      ) : null}
+                    </Pressable>
+
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`${tpl.name} starten`}
+                      onPress={() => void handleStartTemplate(tpl.id)}
+                      style={({ pressed }) => [
+                        styles.playBtn,
+                        {
+                          backgroundColor: tokens.accent.accentFill,
+                          borderColor: tokens.accent.accentBorder,
+                          opacity: pressed ? 0.85 : 1,
+                        },
+                      ]}
+                    >
+                      <Play
+                        size={16}
+                        strokeWidth={2}
+                        color={tokens.accent.onAccentText}
+                      />
+                    </Pressable>
+                  </View>
+                </HairlineCard>
+              ))}
+            </View>
+          )}
+        </View>
+
+        {/* Recent completed sessions */}
+        <View style={styles.section}>
+          <Text style={[styles.sectionTitle, { color: tokens.inkBlack }]}>
+            Letzte Trainings
+          </Text>
+          {recentSessions.length === 0 ? (
+            <Text style={[styles.emptyText, { color: tokens.inkMuted }]}>
+              Noch keine abgeschlossenen Einheiten.
+            </Text>
+          ) : (
+            <View
+              style={[
+                styles.hairlineList,
+                { borderTopColor: tokens.hairline },
+              ]}
+            >
+              {recentSessions.map((s) => (
+                <Pressable
+                  key={s.id}
+                  accessibilityRole="button"
+                  onPress={() => router.push(`/workout/summary/${s.id}`)}
+                  style={({ pressed }) => [
+                    styles.historyRow,
+                    {
+                      borderBottomColor: tokens.hairline,
+                      opacity: pressed ? 0.75 : 1,
+                    },
+                  ]}
+                >
+                  <View style={styles.historyMain}>
+                    <Text style={[styles.rowTitle, { color: tokens.ink }]}>
+                      {s.title}
+                    </Text>
+                    <View style={styles.historyMeta}>
+                      <Text style={[styles.monoMeta, { color: tokens.inkMuted }]}>
+                        {s.logicalDate}
+                      </Text>
+                      <Clock size={12} strokeWidth={1.75} color={tokens.inkMuted} />
+                      <Text style={[styles.monoMeta, { color: tokens.inkMuted }]}>
+                        {formatRestDuration(s.durationSec)}
+                      </Text>
+                      <Text style={[styles.monoMeta, { color: tokens.inkMuted }]}>
+                        {s.exerciseCount} Üb.
+                      </Text>
+                    </View>
+                  </View>
+                  <Text style={[styles.monoVol, { color: tokens.ink }]}>
+                    {String(s.totalVolumeKg).replace('.', ',')} kg
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+          )}
+        </View>
+      </ScrollView>
+
+      <BottomSheetShell ref={createSheetRef} title="Neue Vorlage">
+        <View style={styles.sheetBody}>
+          <Text style={[styles.caption, { color: tokens.inkSecondary }]}>
+            Name der Trainingsvorlage (z. B. Oberkörper A, Pull, Beine)
+          </Text>
+          <BottomSheetTextInput
+            value={newTplName}
+            onChangeText={setNewTplName}
+            placeholder="Vorlagen-Name"
+            placeholderTextColor={tokens.inkMuted}
+            returnKeyType="done"
+            onSubmitEditing={() => void handleCreateTemplate()}
+            style={[
+              styles.sheetInput,
+              {
+                backgroundColor: tokens.canvas,
+                borderColor: tokens.inputBorder,
+                color: tokens.ink,
+              },
+            ]}
+          />
+          <ActionButton
+            variant="primary"
+            label="Vorlage anlegen"
+            loading={busy}
+            onPress={() => void handleCreateTemplate()}
+          />
+        </View>
+      </BottomSheetShell>
+    </>
   );
 }
 
@@ -51,6 +392,7 @@ const styles = StyleSheet.create({
   content: {
     padding: SCREEN_MARGIN,
     gap: spacing.md,
+    paddingBottom: spacing.xl,
   },
   header: {
     gap: spacing.xxs,
@@ -61,19 +403,118 @@ const styles = StyleSheet.create({
   subtitle: {
     ...typography.bodySm,
   },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
+  activeCard: {
     gap: spacing.sm,
   },
-  copy: {
-    flex: 1,
-    gap: spacing.xxs,
+  linkRow: {
+    minHeight: MIN_TOUCH_TARGET,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
   },
-  cardTitle: {
+  linkLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    flex: 1,
+  },
+  section: {
+    gap: spacing.xs,
+  },
+  sectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.xs,
+  },
+  sectionTitle: {
     ...typography.titleSm,
   },
-  bodySm: {
+  smallAddBtn: {
+    minHeight: MIN_TOUCH_TARGET,
+    paddingHorizontal: spacing.sm,
+    borderRadius: radii.sm,
+    borderWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  smallAddText: {
+    ...typography.label,
+  },
+  listGap: {
+    gap: spacing.xs,
+  },
+  tplCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  tplMain: {
+    flex: 1,
+    gap: 4,
+    minHeight: MIN_TOUCH_TARGET,
+    justifyContent: 'center',
+  },
+  tagRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 4,
+    marginTop: 2,
+  },
+  playBtn: {
+    width: MIN_TOUCH_TARGET,
+    height: MIN_TOUCH_TARGET,
+    borderRadius: radii.sm,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  rowTitle: {
+    ...typography.label,
+  },
+  caption: {
+    ...typography.caption,
+  },
+  monoMeta: {
+    ...typography.monoCaption,
+  },
+  monoVol: {
+    ...typography.monoData,
+  },
+  emptyText: {
     ...typography.bodySm,
+  },
+  hairlineList: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  historyRow: {
+    minHeight: 56,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    paddingVertical: spacing.xs,
+  },
+  historyMain: {
+    flex: 1,
+    gap: 3,
+  },
+  historyMeta: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  sheetBody: {
+    gap: spacing.sm,
+  },
+  sheetInput: {
+    minHeight: MIN_TOUCH_TARGET,
+    borderWidth: 1,
+    borderRadius: radii.sm,
+    paddingHorizontal: spacing.sm,
+    ...typography.body,
   },
 });

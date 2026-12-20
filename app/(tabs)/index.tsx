@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   Calendar,
   ChevronRight,
+  Dumbbell,
   Target,
 } from 'lucide-react-native';
 import React, { useCallback, useState } from 'react';
@@ -12,6 +13,10 @@ import { HairlineCard, StatusBanner } from '@/components/ui';
 import { getCurrentLogicalDate } from '@/domain/date/logicalDate';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { getProfile, type ProfileRecord } from '@/features/profile/profileRepo';
+import {
+  getActiveSession,
+  type ActiveSessionDetail,
+} from '@/features/workouts/workoutRepo';
 import {
   MIN_TOUCH_TARGET,
   radii,
@@ -28,6 +33,8 @@ export default function TodayScreen() {
 
   const [logicalDate, setLogicalDate] = useState(() => getCurrentLogicalDate());
   const [profile, setProfile] = useState<ProfileRecord | null>(null);
+  const [activeSession, setActiveSession] =
+    useState<ActiveSessionDetail | null>(null);
 
   useFocusEffect(
     useCallback(() => {
@@ -35,10 +42,11 @@ export default function TodayScreen() {
       setLogicalDate(getCurrentLogicalDate());
       void refreshPendingOutboxCount(userId);
       if (userId) {
-        void getProfile(userId)
-          .then((record) => {
+        void Promise.all([getProfile(userId), getActiveSession(userId)])
+          .then(([record, session]) => {
             if (active) {
               setProfile(record);
+              setActiveSession(session);
             }
           })
           .catch(() => {
@@ -80,6 +88,39 @@ export default function TodayScreen() {
           label="Ungesynct"
           description={`${pendingOutboxCount} lokale Änderung(en) warten auf Synchronisierung.`}
         />
+      ) : null}
+
+      {activeSession ? (
+        <HairlineCard>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`Training ${activeSession.title} fortsetzen`}
+            onPress={() => router.push('/workout/active')}
+            style={({ pressed }) => [
+              {
+                opacity: pressed ? 0.8 : 1,
+                minHeight: MIN_TOUCH_TARGET,
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: spacing.sm,
+              },
+            ]}
+          >
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm, flex: 1 }}>
+              <Dumbbell size={18} strokeWidth={1.75} color={tokens.accent.accentText} />
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.cardTitle, { color: tokens.accent.accentText }]}>
+                  Training fortsetzen
+                </Text>
+                <Text style={[styles.bodySm, { color: tokens.ink }]} numberOfLines={1}>
+                  {activeSession.title}
+                </Text>
+              </View>
+            </View>
+            <ChevronRight size={18} strokeWidth={1.75} color={tokens.accent.accentText} />
+          </Pressable>
+        </HairlineCard>
       ) : null}
 
       <HairlineCard>

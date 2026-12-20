@@ -4,6 +4,30 @@ export {
   type ActionButtonVariant,
 } from './ActionButton';
 export {
+  LOAD_MODE_LABELS,
+  LoadModeBadge,
+  MuscleChip,
+  PrBadge,
+  SET_TYPE_META,
+  SetTypeBadge,
+} from './Badges';
+export {
+  BilateralSetRow,
+  type BilateralSetRowProps,
+} from './BilateralSetRow';
+export {
+  BottomSheetShell,
+  type BottomSheetShellProps,
+} from './BottomSheetShell';
+export {
+  CouplerButton,
+  type CouplerButtonProps,
+} from './CouplerButton';
+export {
+  ExerciseMediaStage,
+  type ExerciseMediaStageProps,
+} from './ExerciseMediaStage';
+export {
   HairlineCard,
   type HairlineCardPadding,
   type HairlineCardProps,
@@ -14,7 +38,16 @@ export {
   type SegmentedSwitchProps,
 } from './SegmentedSwitch';
 export {
+  SplitSetRow,
+  type SplitSetRowProps,
+  type SplitSideData,
+} from './SplitSetRow';
+export {
   StatusBanner,
   type StatusBannerProps,
   type StatusBannerVariant,
 } from './StatusBanner';
+export {
+  StickyRestTimer,
+  type StickyRestTimerProps,
+} from './StickyRestTimer';
