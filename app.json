@@ -61,7 +61,8 @@
           "faceIDPermission": false,
           "configureAndroidBackup": true
         }
-      ]
+      ],
+      "expo-sharing"
     ]
   }
 }

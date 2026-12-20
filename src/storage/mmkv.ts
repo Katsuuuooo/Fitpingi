@@ -246,3 +246,33 @@ export function clearAllStoresOnDelete(): void {
   userStateStorage.clearAll();
   clearAuthStorage();
 }
+
+export interface AiConsentState {
+  granted: boolean;
+  timestampMs: number | null;
+}
+
+export function getAiConsent(): AiConsentState {
+  const granted = Boolean(
+    userStateStorage.getBoolean(MMKV_KEYS.userState.aiConsentGranted),
+  );
+  const rawTs = userStateStorage.getNumber(
+    MMKV_KEYS.userState.aiConsentTimestampMs,
+  );
+  const timestampMs =
+    granted && typeof rawTs === 'number' && Number.isFinite(rawTs)
+      ? rawTs
+      : null;
+  return { granted, timestampMs };
+}
+
+export function grantAiConsent(nowMs: number = Date.now()): AiConsentState {
+  userStateStorage.set(MMKV_KEYS.userState.aiConsentGranted, true);
+  userStateStorage.set(MMKV_KEYS.userState.aiConsentTimestampMs, nowMs);
+  return { granted: true, timestampMs: nowMs };
+}
+
+export function revokeAiConsent(): void {
+  userStateStorage.set(MMKV_KEYS.userState.aiConsentGranted, false);
+  userStateStorage.remove(MMKV_KEYS.userState.aiConsentTimestampMs);
+}

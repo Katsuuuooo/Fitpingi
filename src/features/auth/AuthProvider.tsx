@@ -10,10 +10,14 @@ import React, {
 import { AppState, type AppStateStatus } from 'react-native';
 
 import { sqliteDb } from '@/db/client';
+import { seedExercisesIfNeeded } from '@/db/seed/seedExercises';
+import { resetFoodSeedCache, seedFoodsForUser } from '@/db/seed/seedFoods';
 import { ensureProfileExists } from '@/features/profile/profileRepo';
 import { initAuthStorage, MMKV_KEYS, userStateStorage } from '@/storage/mmkv';
 import {
+  deleteAccount as performDeleteAccount,
   logout as performAccountLogout,
+  resetTrackingData as performResetTrackingData,
   type LogoutOptions,
   type LogoutResult,
 } from '@/sync/accountActions';
@@ -22,7 +26,20 @@ import {
   getSupabaseClientOrNull,
   isSupabaseConfigured,
 } from '@/sync/supabaseClient';
-import { runFullSync, triggerBackgroundSync } from '@/sync/syncEngine';
+import {
+  runFullSync,
+  triggerBackgroundSync,
+  type SyncHooks,
+} from '@/sync/syncEngine';
+
+const DEFAULT_SYNC_HOOKS: SyncHooks = {
+  onBeforePull: async () => {
+    await seedExercisesIfNeeded();
+  },
+  onAfterInitialPull: async (uid) => {
+    await seedFoodsForUser(uid);
+  },
+};
 
 export interface SignInResult {
   ok: boolean;
@@ -39,6 +56,8 @@ export interface AuthContextValue {
   pendingOutboxCount: number;
   signIn: (email: string, password: string) => Promise<SignInResult>;
   logout: (options?: LogoutOptions) => Promise<LogoutResult>;
+  resetTrackingData: () => Promise<void>;
+  deleteAccount: () => Promise<void>;
   syncNow: () => Promise<void>;
   refreshPendingOutboxCount: (targetUserId?: string | null) => Promise<number>;
 }
@@ -123,7 +142,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
     }
     setIsSyncing(true);
     try {
-      const result = await runFullSync(activeId);
+      const result = await runFullSync(activeId, DEFAULT_SYNC_HOOKS);
       if (
         result.cancelled ||
         result.userId !== activeId ||
@@ -179,7 +198,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
         // Never wipe `activeUserId` when offline or token refresh fails.
         const supabase = getSupabaseClientOrNull();
         if (supabase) {
-          void runFullSync(storedUserId)
+          void runFullSync(storedUserId, DEFAULT_SYNC_HOOKS)
             .then((result) => {
               if (
                 cancelled ||
@@ -213,6 +232,10 @@ export function AuthProvider({ children }: AuthProviderProps) {
                 void refreshPendingOutboxCount(storedUserId);
               }
             });
+        } else {
+          void seedFoodsForUser(storedUserId).catch(() => {
+            // Will retry lazily when opening Ernährung.
+          });
         }
       }
     };
@@ -237,7 +260,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
           void supabase.auth.startAutoRefresh();
           const activeId = getActiveUserId();
           if (activeId) {
-            triggerBackgroundSync(activeId);
+            triggerBackgroundSync(activeId, DEFAULT_SYNC_HOOKS);
             void refreshPendingOutboxCount(activeId);
           }
         } else {
@@ -313,8 +336,9 @@ export function AuthProvider({ children }: AuthProviderProps) {
       setLastSyncError(null);
 
       let profilesPullConfirmed = false;
+      let foodItemsPullConfirmed = false;
       try {
-        const syncResult = await runFullSync(signedInUserId);
+        const syncResult = await runFullSync(signedInUserId, DEFAULT_SYNC_HOOKS);
         if (getActiveUserId() !== signedInUserId) {
           return { ok: false, error: 'Anmeldung wurde abgebrochen.' };
         }
@@ -330,12 +354,16 @@ export function AuthProvider({ children }: AuthProviderProps) {
           profilesPullConfirmed =
             !syncResult.pull.skipped &&
             !syncResult.pull.failedTables.includes('profiles');
+          foodItemsPullConfirmed =
+            !syncResult.pull.skipped &&
+            !syncResult.pull.failedTables.includes('food_items');
         } else if (syncResult.pull.skipped) {
           setLastSyncError(
             'Cloud-Wiederherstellung aktuell pausiert. Bestehende Profildaten werden geschützt.',
           );
         } else {
           profilesPullConfirmed = true;
+          foodItemsPullConfirmed = true;
           if (syncResult.push.failedPermanent > 0) {
             setLastSyncError(
               `${syncResult.push.failedPermanent} Änderung(en) konnten nicht synchronisiert werden.`,
@@ -362,6 +390,15 @@ export function AuthProvider({ children }: AuthProviderProps) {
         }
       }
 
+      // Seed staple foods idempotently only after `food_items` pull confirmation.
+      if (foodItemsPullConfirmed && getActiveUserId() === signedInUserId) {
+        try {
+          await seedFoodsForUser(signedInUserId);
+        } catch {
+          // Will retry lazily when opening Ernährung.
+        }
+      }
+
       if (getActiveUserId() !== signedInUserId) {
         return { ok: false, error: 'Anmeldung wurde abgebrochen.' };
       }
@@ -374,8 +411,10 @@ export function AuthProvider({ children }: AuthProviderProps) {
   );
 
   const logout = useCallback(async (options?: LogoutOptions): Promise<LogoutResult> => {
+    const previousId = getActiveUserId();
     const result = await performAccountLogout(options);
     if (result.status === 'completed') {
+      resetFoodSeedCache(previousId ?? undefined);
       setUserId(null);
       setPendingOutboxCount(0);
       setLastSyncError(null);
@@ -383,6 +422,27 @@ export function AuthProvider({ children }: AuthProviderProps) {
       setPendingOutboxCount(result.pendingCount);
     }
     return result;
+  }, []);
+
+  const resetTrackingData = useCallback(async (): Promise<void> => {
+    await performResetTrackingData({
+      onAfterResetTracking: async (uid) => {
+        resetFoodSeedCache(uid);
+        await seedFoodsForUser(uid, { force: true });
+      },
+    });
+    const activeId = getActiveUserId();
+    setLastSyncError(null);
+    await refreshPendingOutboxCount(activeId);
+  }, [refreshPendingOutboxCount]);
+
+  const deleteAccount = useCallback(async (): Promise<void> => {
+    const previousId = getActiveUserId();
+    await performDeleteAccount();
+    resetFoodSeedCache(previousId ?? undefined);
+    setUserId(null);
+    setPendingOutboxCount(0);
+    setLastSyncError(null);
   }, []);
 
   const value = useMemo<AuthContextValue>(
@@ -396,6 +456,8 @@ export function AuthProvider({ children }: AuthProviderProps) {
       pendingOutboxCount,
       signIn,
       logout,
+      resetTrackingData,
+      deleteAccount,
       syncNow,
       refreshPendingOutboxCount,
     }),
@@ -408,6 +470,8 @@ export function AuthProvider({ children }: AuthProviderProps) {
       pendingOutboxCount,
       signIn,
       logout,
+      resetTrackingData,
+      deleteAccount,
       syncNow,
       refreshPendingOutboxCount,
     ],

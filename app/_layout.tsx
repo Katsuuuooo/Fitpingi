@@ -159,6 +159,27 @@ function RootNavigator() {
           headerBackTitle: 'Zurück',
         }}
       />
+      <Stack.Screen
+        name="nutrition/search"
+        options={{
+          title: 'Lebensmittel suchen',
+          headerBackTitle: 'Zurück',
+        }}
+      />
+      <Stack.Screen
+        name="nutrition/scanner"
+        options={{
+          title: 'Barcode scannen',
+          headerBackTitle: 'Zurück',
+        }}
+      />
+      <Stack.Screen
+        name="nutrition/ai-parse"
+        options={{
+          title: 'KI-Freitext',
+          headerBackTitle: 'Zurück',
+        }}
+      />
     </Stack>
   );
 }
