@@ -1,20 +1,60 @@
+import type { BottomSheetModal } from '@gorhom/bottom-sheet';
 import { useFocusEffect, useRouter } from 'expo-router';
 import {
   AlertTriangle,
+  ArrowLeftRight,
   Calendar,
+  CalendarClock,
+  CalendarDays,
+  CheckCircle2,
   ChevronRight,
+  Clock,
   Dumbbell,
+  FastForward,
+  Moon,
+  Pencil,
+  Play,
+  RotateCcw,
+  SkipForward,
   Target,
 } from 'lucide-react-native';
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import { HairlineCard, StatusBanner } from '@/components/ui';
+import {
+  ActionButton,
+  BottomSheetShell,
+  HairlineCard,
+  SegmentedSwitch,
+  StatusBanner,
+} from '@/components/ui';
 import { getCurrentLogicalDate } from '@/domain/date/logicalDate';
+import {
+  addIsoDays,
+  diffIsoDays,
+  findLatestActiveAutoShiftForUndo,
+  findNextScheduledWorkout,
+  formatWeekdayShortDe,
+  resolveScheduledDay,
+  resolveScheduleRange,
+  type ActiveAutoShiftBanner,
+  type ResolvedScheduleDay,
+  type ScheduledDayStatus,
+} from '@/domain/planner/scheduler';
 import { useAuth } from '@/features/auth/AuthProvider';
+import {
+  applySpontaneousRestDay,
+  getActivePlanContext,
+  pullForwardOnRestDay,
+  syncAutoShiftIfNeeded,
+  undoAutoShift,
+  type ActivePlanData,
+} from '@/features/planner/planRepo';
 import { getProfile, type ProfileRecord } from '@/features/profile/profileRepo';
 import {
   getActiveSession,
+  startFreeSession,
+  startSessionFromTemplate,
   type ActiveSessionDetail,
 } from '@/features/workouts/workoutRepo';
 import {
@@ -26,166 +66,1158 @@ import {
 import { useTheme } from '@/theme/ThemeProvider';
 import { typography } from '@/theme/typography';
 
+type PlanViewMode = 'calendar' | 'cycle';
+
+const VIEW_MODE_OPTIONS = [
+  { value: 'calendar', label: 'Kalender', accessibilityLabel: 'Kalenderansicht' },
+  { value: 'cycle', label: 'Zyklus', accessibilityLabel: 'Zyklusansicht' },
+] as const;
+
+function formatShortDateDe(iso: string): string {
+  if (iso.length !== 10) {
+    return iso;
+  }
+  return `${iso.slice(8, 10)}.${iso.slice(5, 7)}.`;
+}
+
+function getStatusLabel(status: ScheduledDayStatus): string {
+  switch (status) {
+    case 'workout_planned':
+      return 'Geplant';
+    case 'workout_in_progress':
+      return 'Aktiv';
+    case 'workout_completed':
+      return 'Erledigt';
+    case 'rest_planned':
+      return 'Rest Day';
+    case 'rest_fulfilled':
+      return 'Erholt';
+    case 'manual_rest':
+      return 'Spontaner Rest Day';
+    case 'auto_shifted':
+      return 'Verschoben';
+    case 'missed':
+      return 'Verpasst';
+    case 'skipped':
+      return 'Übersprungen';
+    case 'unscheduled':
+    default:
+      return 'Nicht geplant';
+  }
+}
+
+function isRestLikeStatus(status: ScheduledDayStatus): boolean {
+  return (
+    status === 'rest_planned' ||
+    status === 'rest_fulfilled' ||
+    status === 'manual_rest' ||
+    status === 'skipped' ||
+    status === 'auto_shifted' ||
+    status === 'missed'
+  );
+}
+
 export default function TodayScreen() {
   const { tokens } = useTheme();
   const { userId, pendingOutboxCount, refreshPendingOutboxCount } = useAuth();
   const router = useRouter();
 
+  const restSheetRef = useRef<BottomSheetModal>(null);
+  const pullSheetRef = useRef<BottomSheetModal>(null);
+
   const [logicalDate, setLogicalDate] = useState(() => getCurrentLogicalDate());
   const [profile, setProfile] = useState<ProfileRecord | null>(null);
   const [activeSession, setActiveSession] =
     useState<ActiveSessionDetail | null>(null);
+  const [planData, setPlanData] = useState<ActivePlanData | null>(null);
+  const [todayDay, setTodayDay] = useState<ResolvedScheduleDay | null>(null);
+  const [weekDays, setWeekDays] = useState<ResolvedScheduleDay[]>([]);
+  const [nextWorkout, setNextWorkout] = useState<ResolvedScheduleDay | null>(
+    null,
+  );
+  const [undoBanner, setUndoBanner] = useState<ActiveAutoShiftBanner | null>(
+    null,
+  );
+  const [viewMode, setViewMode] = useState<PlanViewMode>('calendar');
+  const [busy, setBusy] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [actionNotice, setActionNotice] = useState<string | null>(null);
+
+  const applyResolvedPlan = useCallback(
+    (data: ActivePlanData | null, currentLogicalDate: string) => {
+      setPlanData(data);
+      if (!data) {
+        setTodayDay(null);
+        setWeekDays([]);
+        setNextWorkout(null);
+        setUndoBanner(null);
+        return;
+      }
+      const today = resolveScheduledDay(
+        currentLogicalDate,
+        data.context,
+        currentLogicalDate,
+      );
+      const week = resolveScheduleRange(
+        currentLogicalDate,
+        addIsoDays(currentLogicalDate, 6),
+        data.context,
+        currentLogicalDate,
+      );
+      const upcoming = findNextScheduledWorkout(
+        data.context,
+        currentLogicalDate,
+        currentLogicalDate,
+      );
+      const banner = data.currentRevision
+        ? findLatestActiveAutoShiftForUndo(
+            data.context.overrides,
+            data.currentRevision.id,
+            currentLogicalDate,
+          )
+        : null;
+
+      setTodayDay(today);
+      setWeekDays(week);
+      setNextWorkout(upcoming);
+      setUndoBanner(banner);
+    },
+    [],
+  );
+
+  const loadTodayState = useCallback(
+    async (options?: { checkAutoShift?: boolean }) => {
+      const todayIso = getCurrentLogicalDate();
+      setLogicalDate(todayIso);
+      void refreshPendingOutboxCount(userId);
+      if (!userId) {
+        setProfile(null);
+        setActiveSession(null);
+        applyResolvedPlan(null, todayIso);
+        return;
+      }
+
+      if (options?.checkAutoShift) {
+        try {
+          await syncAutoShiftIfNeeded(userId, todayIso);
+        } catch {
+          // Non-fatal: continue loading current plan state.
+        }
+      }
+
+      const [record, session, loadedPlan] = await Promise.all([
+        getProfile(userId),
+        getActiveSession(userId),
+        getActivePlanContext(userId, todayIso),
+      ]);
+      setProfile(record);
+      setActiveSession(session);
+      applyResolvedPlan(loadedPlan, todayIso);
+    },
+    [applyResolvedPlan, refreshPendingOutboxCount, userId],
+  );
 
   useFocusEffect(
     useCallback(() => {
       let active = true;
-      setLogicalDate(getCurrentLogicalDate());
-      void refreshPendingOutboxCount(userId);
-      if (userId) {
-        void Promise.all([getProfile(userId), getActiveSession(userId)])
-          .then(([record, session]) => {
-            if (active) {
-              setProfile(record);
-              setActiveSession(session);
-            }
-          })
-          .catch(() => {
-            // Keep prior view state if local read fails transiently.
-          });
-      }
+      const run = async () => {
+        try {
+          const todayIso = getCurrentLogicalDate();
+          if (active) {
+            setLogicalDate(todayIso);
+            setActionError(null);
+          }
+          void refreshPendingOutboxCount(userId);
+          if (!userId) {
+            return;
+          }
+          try {
+            await syncAutoShiftIfNeeded(userId, todayIso);
+          } catch {
+            // Keep loading even if auto-shift check fails transiently.
+          }
+          const [record, session, loadedPlan] = await Promise.all([
+            getProfile(userId),
+            getActiveSession(userId),
+            getActivePlanContext(userId, todayIso),
+          ]);
+          if (active) {
+            setProfile(record);
+            setActiveSession(session);
+            applyResolvedPlan(loadedPlan, todayIso);
+          }
+        } catch {
+          // Keep prior view state if local read fails transiently.
+        }
+      };
+      void run();
       return () => {
         active = false;
       };
-    }, [refreshPendingOutboxCount, userId]),
+    }, [applyResolvedPlan, refreshPendingOutboxCount, userId]),
   );
+
+  const handleStartPlannedWorkout = useCallback(async () => {
+    if (!userId || !todayDay?.templateId) {
+      return;
+    }
+    if (activeSession) {
+      router.push('/workout/active');
+      return;
+    }
+    setBusy(true);
+    setActionError(null);
+    setActionNotice(null);
+    try {
+      const planRevisionId = todayDay.sourceRevisionId ?? todayDay.revisionId;
+      const planLink =
+        planRevisionId !== null && todayDay.slotIndex !== null
+          ? { planRevisionId, planSlotIndex: todayDay.slotIndex }
+          : null;
+      await startSessionFromTemplate(
+        userId,
+        todayDay.templateId,
+        Date.now(),
+        planLink,
+      );
+      router.push('/workout/active');
+    } catch (error: unknown) {
+      setActionError(
+        error instanceof Error
+          ? error.message
+          : 'Training konnte nicht gestartet werden.',
+      );
+    } finally {
+      setBusy(false);
+    }
+  }, [activeSession, router, todayDay, userId]);
+
+  const handleStartFreeWorkout = useCallback(async () => {
+    if (!userId) {
+      return;
+    }
+    if (activeSession) {
+      router.push('/workout/active');
+      return;
+    }
+    setBusy(true);
+    setActionError(null);
+    setActionNotice(null);
+    try {
+      await startFreeSession(userId, 'Freies Training', Date.now());
+      router.push('/workout/active');
+    } catch (error: unknown) {
+      setActionError(
+        error instanceof Error
+          ? error.message
+          : 'Freies Training konnte nicht gestartet werden.',
+      );
+    } finally {
+      setBusy(false);
+    }
+  }, [activeSession, router, userId]);
+
+  const handleUndoAutoShift = useCallback(async () => {
+    if (!userId || !undoBanner) {
+      return;
+    }
+    setBusy(true);
+    setActionError(null);
+    setActionNotice(null);
+    try {
+      const result = await undoAutoShift(
+        userId,
+        undoBanner.shiftBatchId,
+        logicalDate,
+      );
+      await loadTodayState({ checkAutoShift: false });
+      if (result) {
+        setActionNotice(
+          result.missedDates.length > 0
+            ? `Verschiebung rückgängig gemacht (${result.missedDates.length} Tag(e) als verpasst markiert).`
+            : 'Verschiebung rückgängig gemacht.',
+        );
+      }
+    } catch (error: unknown) {
+      setActionError(
+        error instanceof Error
+          ? error.message
+          : 'Rückgängig machen fehlgeschlagen.',
+      );
+    } finally {
+      setBusy(false);
+    }
+  }, [loadTodayState, logicalDate, undoBanner, userId]);
+
+  const handleSpontaneousRest = useCallback(
+    async (mode: 'shift_plus_one' | 'skip') => {
+      restSheetRef.current?.dismiss();
+      if (!userId) {
+        return;
+      }
+      setBusy(true);
+      setActionError(null);
+      setActionNotice(null);
+      try {
+        await applySpontaneousRestDay(userId, logicalDate, mode);
+        await loadTodayState({ checkAutoShift: false });
+        setActionNotice(
+          mode === 'shift_plus_one'
+            ? 'Zyklus um +1 Tag verschoben.'
+            : 'Heutiges Training übersprungen.',
+        );
+      } catch (error: unknown) {
+        setActionError(
+          error instanceof Error
+            ? error.message
+            : 'Rest Day konnte nicht gespeichert werden.',
+        );
+      } finally {
+        setBusy(false);
+      }
+    },
+    [loadTodayState, logicalDate, userId],
+  );
+
+  const handlePullForward = useCallback(
+    async (mode: 'swap' | 'pull_forward') => {
+      pullSheetRef.current?.dismiss();
+      if (!userId || !nextWorkout || !nextWorkout.templateId || nextWorkout.slotIndex === null) {
+        return;
+      }
+      if (activeSession) {
+        router.push('/workout/active');
+        return;
+      }
+      setBusy(true);
+      setActionError(null);
+      setActionNotice(null);
+      try {
+        await pullForwardOnRestDay(userId, logicalDate, mode, {
+          logicalDate: nextWorkout.date,
+          slotIndex: nextWorkout.slotIndex,
+          templateId: nextWorkout.templateId,
+        });
+        const refreshed = await getActivePlanContext(userId, logicalDate);
+        applyResolvedPlan(refreshed, logicalDate);
+        const resolvedToday = refreshed
+          ? resolveScheduledDay(logicalDate, refreshed.context, logicalDate)
+          : null;
+        const targetTemplateId =
+          resolvedToday?.templateId ?? nextWorkout.templateId;
+        const planRevisionId =
+          resolvedToday?.sourceRevisionId ??
+          resolvedToday?.revisionId ??
+          nextWorkout.sourceRevisionId ??
+          nextWorkout.revisionId;
+        const planSlotIndex =
+          resolvedToday?.slotIndex ?? nextWorkout.slotIndex;
+        await startSessionFromTemplate(
+          userId,
+          targetTemplateId,
+          Date.now(),
+          planRevisionId !== null && planSlotIndex !== null
+            ? { planRevisionId, planSlotIndex }
+            : null,
+        );
+        router.push('/workout/active');
+      } catch (error: unknown) {
+        setActionError(
+          error instanceof Error
+            ? error.message
+            : 'Training konnte nicht vorgezogen werden.',
+        );
+      } finally {
+        setBusy(false);
+      }
+    },
+    [activeSession, applyResolvedPlan, logicalDate, nextWorkout, router, userId],
+  );
+
+  const getStatusBadgeColors = (status: ScheduledDayStatus) => {
+    switch (status) {
+      case 'workout_completed':
+      case 'rest_fulfilled':
+        return {
+          bg: tokens.semantic.success.subtleBg,
+          border: tokens.semantic.success.border,
+          fg: tokens.semantic.success.fg,
+        };
+      case 'workout_planned':
+      case 'workout_in_progress':
+        return {
+          bg: tokens.accent.accentSubtleBg,
+          border: tokens.accent.accentBorder,
+          fg: tokens.accent.accentText,
+        };
+      case 'auto_shifted':
+      case 'missed':
+        return {
+          bg: tokens.semantic.warning.subtleBg,
+          border: tokens.semantic.warning.border,
+          fg: tokens.semantic.warning.fg,
+        };
+      default:
+        return {
+          bg: tokens.inset,
+          border: tokens.hairlineStrong,
+          fg: tokens.ink,
+        };
+    }
+  };
 
   const hasTargets =
     profile?.calorieTargetKcal !== null &&
     profile?.calorieTargetKcal !== undefined;
 
+  const pullForwardDelta = nextWorkout
+    ? diffIsoDays(logicalDate, nextWorkout.date)
+    : 1;
+  const pullForwardDeltaLabel =
+    pullForwardDelta === 1 ? '1 Tag' : `${pullForwardDelta} Tage`;
+
+  const cycleSlots = planData?.currentRevision?.slots ?? [];
+  const templateNames = planData?.context.templateNames ?? {};
+
   return (
-    <ScrollView
-      style={{ backgroundColor: tokens.canvas }}
-      contentContainerStyle={styles.content}
-    >
-      <View style={styles.header}>
-        <Text style={[styles.title, { color: tokens.inkBlack }]}>Heute</Text>
-        <View style={styles.dateRow}>
-          <Calendar size={16} strokeWidth={1.75} color={tokens.accent.accentText} />
-          <Text style={[styles.dateText, { color: tokens.ink }]}>
-            {logicalDate}
-          </Text>
-          <Text style={[styles.cutoffHint, { color: tokens.inkMuted }]}>
-            Tagesgrenze 04:00 Uhr
-          </Text>
+    <>
+      <ScrollView
+        style={{ backgroundColor: tokens.canvas }}
+        contentContainerStyle={styles.content}
+      >
+        <View style={styles.header}>
+          <Text style={[styles.title, { color: tokens.inkBlack }]}>Heute</Text>
+          <View style={styles.dateRow}>
+            <Calendar
+              size={16}
+              strokeWidth={1.75}
+              color={tokens.accent.accentText}
+            />
+            <Text style={[styles.dateText, { color: tokens.ink }]}>
+              {formatWeekdayShortDe(logicalDate)}, {formatShortDateDe(logicalDate)} ({logicalDate})
+            </Text>
+            <Text style={[styles.cutoffHint, { color: tokens.inkMuted }]}>
+              04:00-Grenze
+            </Text>
+          </View>
         </View>
-      </View>
 
-      {pendingOutboxCount > 0 ? (
-        <StatusBanner
-          variant="warning"
-          icon={AlertTriangle}
-          label="Ungesynct"
-          description={`${pendingOutboxCount} lokale Änderung(en) warten auf Synchronisierung.`}
-        />
-      ) : null}
+        {pendingOutboxCount > 0 ? (
+          <StatusBanner
+            variant="warning"
+            icon={AlertTriangle}
+            label="Ungesynct"
+            description={`${pendingOutboxCount} lokale Änderung(en) warten auf Synchronisierung.`}
+          />
+        ) : null}
 
-      {activeSession ? (
-        <HairlineCard>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={`Training ${activeSession.title} fortsetzen`}
-            onPress={() => router.push('/workout/active')}
-            style={({ pressed }) => [
+        {actionError ? (
+          <StatusBanner
+            variant="error"
+            icon={AlertTriangle}
+            label="Fehler"
+            description={actionError}
+          />
+        ) : null}
+
+        {actionNotice ? (
+          <StatusBanner
+            variant="info"
+            icon={CheckCircle2}
+            label="Aktualisiert"
+            description={actionNotice}
+          />
+        ) : null}
+
+        {undoBanner ? (
+          <View
+            style={[
+              styles.undoBanner,
               {
-                opacity: pressed ? 0.8 : 1,
-                minHeight: MIN_TOUCH_TARGET,
-                flexDirection: 'row',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: spacing.sm,
+                backgroundColor: tokens.semantic.warning.subtleBg,
+                borderColor: tokens.semantic.warning.border,
               },
             ]}
           >
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm, flex: 1 }}>
-              <Dumbbell size={18} strokeWidth={1.75} color={tokens.accent.accentText} />
-              <View style={{ flex: 1 }}>
-                <Text style={[styles.cardTitle, { color: tokens.accent.accentText }]}>
-                  Training fortsetzen
+            <View style={styles.undoRow}>
+              <CalendarClock
+                size={18}
+                strokeWidth={1.75}
+                color={tokens.semantic.warning.fg}
+              />
+              <View style={styles.undoCopy}>
+                <Text
+                  style={[
+                    styles.undoTitle,
+                    { color: tokens.semantic.warning.fg },
+                  ]}
+                >
+                  Zyklus um +{undoBanner.shiftDays}{' '}
+                  {undoBanner.shiftDays === 1 ? 'Tag' : 'Tage'} verschoben
                 </Text>
-                <Text style={[styles.bodySm, { color: tokens.ink }]} numberOfLines={1}>
-                  {activeSession.title}
+                <Text
+                  style={[styles.bodySm, { color: tokens.ink }]}
+                >
+                  {formatShortDateDe(undoBanner.originDate)} bis{' '}
+                  {formatShortDateDe(undoBanner.logicalDate)} automatisch angepasst.
                 </Text>
               </View>
             </View>
-            <ChevronRight size={18} strokeWidth={1.75} color={tokens.accent.accentText} />
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Automatische Verschiebung rückgängig machen"
+              disabled={busy}
+              onPress={() => void handleUndoAutoShift()}
+              style={({ pressed }) => [
+                styles.undoButton,
+                {
+                  backgroundColor: tokens.card,
+                  borderColor: tokens.semantic.warning.border,
+                  opacity: pressed || busy ? 0.75 : 1,
+                },
+              ]}
+            >
+              <RotateCcw
+                size={15}
+                strokeWidth={1.75}
+                color={tokens.semantic.warning.fg}
+              />
+              <Text
+                style={[
+                  styles.undoButtonText,
+                  { color: tokens.semantic.warning.fg },
+                ]}
+              >
+                Rückgängig
+              </Text>
+            </Pressable>
+          </View>
+        ) : null}
+
+        {activeSession ? (
+          <HairlineCard>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Training ${activeSession.title} fortsetzen`}
+              onPress={() => router.push('/workout/active')}
+              style={({ pressed }) => [
+                {
+                  opacity: pressed ? 0.8 : 1,
+                  minHeight: MIN_TOUCH_TARGET,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: spacing.sm,
+                },
+              ]}
+            >
+              <View style={styles.resumeLeft}>
+                <Dumbbell
+                  size={18}
+                  strokeWidth={1.75}
+                  color={tokens.accent.accentText}
+                />
+                <View style={styles.flexOne}>
+                  <Text
+                    style={[
+                      styles.cardTitle,
+                      { color: tokens.accent.accentText },
+                    ]}
+                  >
+                    Training fortsetzen
+                  </Text>
+                  <Text
+                    style={[styles.bodySm, { color: tokens.ink }]}
+                    numberOfLines={1}
+                  >
+                    {activeSession.title}
+                  </Text>
+                </View>
+              </View>
+              <ChevronRight
+                size={18}
+                strokeWidth={1.75}
+                color={tokens.accent.accentText}
+              />
+            </Pressable>
+          </HairlineCard>
+        ) : null}
+
+        <HairlineCard>
+          <View style={styles.planCardBody}>
+            <View style={styles.planHeaderRow}>
+              <View style={styles.cardTitleRow}>
+                <CalendarDays
+                  size={18}
+                  strokeWidth={1.75}
+                  color={tokens.accent.accentText}
+                />
+                <Text style={[styles.cardTitle, { color: tokens.ink }]}>
+                  {planData ? planData.plan.name : 'Trainingsplan'}
+                </Text>
+              </View>
+              {planData ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Trainingsplan bearbeiten"
+                  onPress={() => router.push('/plan/editor')}
+                  style={({ pressed }) => [
+                    styles.editChip,
+                    {
+                      borderColor: tokens.hairlineStrong,
+                      backgroundColor: tokens.inset,
+                      opacity: pressed ? 0.8 : 1,
+                    },
+                  ]}
+                >
+                  <Pencil size={14} strokeWidth={1.75} color={tokens.ink} />
+                  <Text style={[styles.editChipText, { color: tokens.ink }]}>
+                    Bearbeiten
+                  </Text>
+                </Pressable>
+              ) : null}
+            </View>
+
+            {!planData || !todayDay ? (
+              <View style={styles.emptyPlanWrap}>
+                <Text style={[styles.bodySm, { color: tokens.inkSecondary }]}>
+                  Lege einen flexiblen Zyklus aus deinen Vorlagen und Rest Days fest.
+                </Text>
+                <ActionButton
+                  variant="primary"
+                  icon={CalendarDays}
+                  label="Trainingsplan erstellen"
+                  onPress={() => router.push('/plan/editor')}
+                />
+              </View>
+            ) : todayDay.status === 'unscheduled' ? (
+              <View style={styles.emptyPlanWrap}>
+                <Text style={[styles.bodySm, { color: tokens.inkSecondary }]}>
+                  Für heute ist noch kein Zyklustag aktiv
+                  {planData.currentRevision
+                    ? ` (Start: ${formatShortDateDe(planData.currentRevision.cycleStartDate)}).`
+                    : '.'}
+                </Text>
+                <ActionButton
+                  variant="secondary"
+                  icon={Pencil}
+                  label="Plan anpassen"
+                  onPress={() => router.push('/plan/editor')}
+                />
+              </View>
+            ) : (
+              <>
+                <View style={styles.todaySummaryBox}>
+                  <View style={styles.todayBadgesRow}>
+                    {(() => {
+                      const badge = getStatusBadgeColors(todayDay.status);
+                      return (
+                        <View
+                          style={[
+                            styles.statusBadge,
+                            {
+                              backgroundColor: badge.bg,
+                              borderColor: badge.border,
+                            },
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.statusBadgeText,
+                              { color: badge.fg },
+                            ]}
+                          >
+                            {getStatusLabel(todayDay.status)}
+                          </Text>
+                        </View>
+                      );
+                    })()}
+                    {todayDay.plannedTimeLocal ? (
+                      <View
+                        style={[
+                          styles.timeChip,
+                          {
+                            backgroundColor: tokens.inset,
+                            borderColor: tokens.hairlineStrong,
+                          },
+                        ]}
+                      >
+                        <Clock
+                          size={12}
+                          strokeWidth={1.75}
+                          color={tokens.ink}
+                        />
+                        <Text
+                          style={[
+                            styles.statusBadgeText,
+                            { color: tokens.ink },
+                          ]}
+                        >
+                          {todayDay.plannedTimeLocal} Uhr
+                        </Text>
+                      </View>
+                    ) : null}
+                  </View>
+
+                  {isRestLikeStatus(todayDay.status) ? (
+                    <View style={styles.restHeadingRow}>
+                      <Moon
+                        size={20}
+                        strokeWidth={1.75}
+                        color={tokens.ink}
+                      />
+                      <Text
+                        style={[
+                          styles.todayMainTitle,
+                          { color: tokens.inkBlack },
+                        ]}
+                      >
+                        Heute ist Rest Day
+                      </Text>
+                    </View>
+                  ) : (
+                    <Text
+                      style={[
+                        styles.todayMainTitle,
+                        { color: tokens.inkBlack },
+                      ]}
+                      numberOfLines={2}
+                    >
+                      {todayDay.templateName ?? 'Training'}
+                    </Text>
+                  )}
+
+                  {isRestLikeStatus(todayDay.status) && nextWorkout ? (
+                    <Text
+                      style={[styles.bodySm, { color: tokens.inkSecondary }]}
+                    >
+                      Nächstes Training: {formatWeekdayShortDe(nextWorkout.date)}{' '}
+                      {formatShortDateDe(nextWorkout.date)} ·{' '}
+                      {nextWorkout.templateName ?? 'Training'}
+                    </Text>
+                  ) : null}
+                </View>
+
+                {todayDay.status === 'workout_planned' ? (
+                  <View style={styles.actionsStack}>
+                    <ActionButton
+                      variant="primary"
+                      icon={Play}
+                      label="Training starten"
+                      disabled={busy}
+                      onPress={() => void handleStartPlannedWorkout()}
+                    />
+                    <ActionButton
+                      variant="secondary"
+                      icon={SkipForward}
+                      label="Spontaner Rest Day"
+                      disabled={busy}
+                      onPress={() => restSheetRef.current?.present()}
+                    />
+                  </View>
+                ) : todayDay.status === 'workout_in_progress' ? (
+                  <ActionButton
+                    variant="primary"
+                    icon={Dumbbell}
+                    label="Training fortsetzen"
+                    onPress={() => router.push('/workout/active')}
+                  />
+                ) : todayDay.status === 'workout_completed' ? (
+                  <ActionButton
+                    variant="secondary"
+                    icon={CheckCircle2}
+                    label={
+                      todayDay.matchedSessionId
+                        ? 'Zusammenfassung ansehen'
+                        : 'Abgeschlossen'
+                    }
+                    disabled={!todayDay.matchedSessionId}
+                    onPress={() => {
+                      if (todayDay.matchedSessionId) {
+                        router.push(
+                          `/workout/summary/${todayDay.matchedSessionId}`,
+                        );
+                      }
+                    }}
+                  />
+                ) : (
+                  <View style={styles.actionsStack}>
+                    {nextWorkout && nextWorkout.templateId ? (
+                      <ActionButton
+                        variant="primary"
+                        icon={FastForward}
+                        label="Nächstes Training vorziehen"
+                        disabled={busy}
+                        onPress={() => pullSheetRef.current?.present()}
+                      />
+                    ) : null}
+                    <ActionButton
+                      variant="secondary"
+                      icon={Dumbbell}
+                      label="Freies Training starten"
+                      disabled={busy}
+                      onPress={() => void handleStartFreeWorkout()}
+                    />
+                  </View>
+                )}
+              </>
+            )}
+          </View>
+        </HairlineCard>
+
+        {planData ? (
+          <HairlineCard>
+            <View style={styles.scheduleSection}>
+              <SegmentedSwitch
+                options={VIEW_MODE_OPTIONS}
+                value={viewMode}
+                onChange={setViewMode}
+                shape="rounded"
+                accessibilityLabel="Planansicht umschalten"
+              />
+
+              {viewMode === 'calendar' ? (
+                <View style={styles.rowsList}>
+                  {weekDays.map((day) => {
+                    const badge = getStatusBadgeColors(day.status);
+                    const isToday = day.date === logicalDate;
+                    const label =
+                      day.slotType === 'workout'
+                        ? (day.templateName ?? 'Training')
+                        : getStatusLabel(day.status);
+                    return (
+                      <View
+                        key={day.date}
+                        style={[
+                          styles.scheduleRow,
+                          {
+                            backgroundColor: isToday
+                              ? tokens.accent.accentSubtleBg
+                              : tokens.inset,
+                            borderColor: isToday
+                              ? tokens.accent.accentBorder
+                              : tokens.hairline,
+                          },
+                        ]}
+                      >
+                        <View style={styles.scheduleDateCol}>
+                          <Text
+                            style={[
+                              styles.monoRowLabel,
+                              {
+                                color: isToday
+                                  ? tokens.accent.accentText
+                                  : tokens.ink,
+                              },
+                            ]}
+                          >
+                            {formatWeekdayShortDe(day.date)}
+                          </Text>
+                          <Text
+                            style={[
+                              styles.monoRowSub,
+                              { color: isToday ? tokens.ink : tokens.inkSecondary },
+                            ]}
+                          >
+                            {formatShortDateDe(day.date)}
+                          </Text>
+                        </View>
+                        <Text
+                          style={[
+                            styles.scheduleName,
+                            { color: tokens.inkBlack },
+                          ]}
+                          numberOfLines={1}
+                        >
+                          {label}
+                        </Text>
+                        <View
+                          style={[
+                            styles.statusBadge,
+                            {
+                              backgroundColor: badge.bg,
+                              borderColor: badge.border,
+                            },
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.statusBadgeText,
+                              { color: badge.fg },
+                            ]}
+                          >
+                            {getStatusLabel(day.status)}
+                          </Text>
+                        </View>
+                      </View>
+                    );
+                  })}
+                </View>
+              ) : (
+                <View style={styles.rowsList}>
+                  {cycleSlots.length === 0 ? (
+                    <Text
+                      style={[styles.bodySm, { color: tokens.inkSecondary }]}
+                    >
+                      Keine Slots in der aktuellen Revision.
+                    </Text>
+                  ) : (
+                    cycleSlots.map((slot) => {
+                      const isWorkout = slot.slotType === 'workout';
+                      const slotName = isWorkout
+                        ? (slot.templateId
+                            ? templateNames[slot.templateId] ?? 'Vorlage'
+                            : 'Vorlage')
+                        : 'Rest Day';
+                      return (
+                        <View
+                          key={slot.id}
+                          style={[
+                            styles.scheduleRow,
+                            {
+                              backgroundColor: tokens.inset,
+                              borderColor: tokens.hairline,
+                            },
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.monoRowLabel,
+                              { color: tokens.ink, minWidth: 52 },
+                            ]}
+                          >
+                            Tag {slot.slotIndex + 1}
+                          </Text>
+                          <Text
+                            style={[
+                              styles.scheduleName,
+                              { color: tokens.inkBlack },
+                            ]}
+                            numberOfLines={1}
+                          >
+                            {slotName}
+                          </Text>
+                          <Text
+                            style={[
+                              styles.monoRowSub,
+                              { color: tokens.inkSecondary },
+                            ]}
+                          >
+                            {isWorkout ? 'Training' : 'Pause'}
+                          </Text>
+                        </View>
+                      );
+                    })
+                  )}
+                  <ActionButton
+                    variant="secondary"
+                    icon={Pencil}
+                    label="Plan bearbeiten"
+                    onPress={() => router.push('/plan/editor')}
+                  />
+                </View>
+              )}
+            </View>
+          </HairlineCard>
+        ) : null}
+
+        <HairlineCard>
+          <View style={styles.cardHeader}>
+            <View style={styles.cardTitleRow}>
+              <Target
+                size={18}
+                strokeWidth={1.75}
+                color={tokens.accent.accentText}
+              />
+              <Text style={[styles.cardTitle, { color: tokens.ink }]}>
+                Profil & Ziele
+              </Text>
+            </View>
+            {hasTargets ? (
+              <View style={styles.targetsGrid}>
+                <View style={styles.metricBlock}>
+                  <Text style={[styles.metricValue, { color: tokens.inkBlack }]}>
+                    {profile.calorieTargetKcal}
+                  </Text>
+                  <Text style={[styles.metricLabel, { color: tokens.inkMuted }]}>
+                    kcal / Tag
+                  </Text>
+                </View>
+                <View style={styles.macroRow}>
+                  <Text
+                    style={[styles.macroItem, { color: tokens.inkSecondary }]}
+                  >
+                    P {profile.proteinG ?? '—'} g
+                  </Text>
+                  <Text
+                    style={[styles.macroItem, { color: tokens.inkSecondary }]}
+                  >
+                    K {profile.carbsG ?? '—'} g
+                  </Text>
+                  <Text
+                    style={[styles.macroItem, { color: tokens.inkSecondary }]}
+                  >
+                    F {profile.fatG ?? '—'} g
+                  </Text>
+                </View>
+              </View>
+            ) : (
+              <Text style={[styles.bodySm, { color: tokens.inkSecondary }]}>
+                Kalorien- und Makroziele wurden noch nicht festgelegt.
+              </Text>
+            )}
+          </View>
+
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Profil und Ziele öffnen"
+            onPress={() => router.push('/profile/goals')}
+            style={({ pressed }) => [
+              styles.linkRow,
+              {
+                backgroundColor: tokens.inset,
+                borderColor: tokens.hairlineStrong,
+                opacity: pressed ? 0.85 : 1,
+              },
+            ]}
+          >
+            <Text style={[styles.linkText, { color: tokens.ink }]}>
+              {hasTargets
+                ? 'Profil & Ziele bearbeiten'
+                : 'Profil & Ziele einrichten'}
+            </Text>
+            <ChevronRight
+              size={18}
+              strokeWidth={1.75}
+              color={tokens.inkSecondary}
+            />
           </Pressable>
         </HairlineCard>
-      ) : null}
+      </ScrollView>
 
-      <HairlineCard>
-        <View style={styles.cardHeader}>
-          <View style={styles.cardTitleRow}>
-            <Target size={18} strokeWidth={1.75} color={tokens.accent.accentText} />
-            <Text style={[styles.cardTitle, { color: tokens.ink }]}>
-              Profil & Ziele
-            </Text>
-          </View>
-          {hasTargets ? (
-            <View style={styles.targetsGrid}>
-              <View style={styles.metricBlock}>
-                <Text style={[styles.metricValue, { color: tokens.inkBlack }]}>
-                  {profile.calorieTargetKcal}
-                </Text>
-                <Text style={[styles.metricLabel, { color: tokens.inkMuted }]}>
-                  kcal / Tag
-                </Text>
-              </View>
-              <View style={styles.macroRow}>
-                <Text style={[styles.macroItem, { color: tokens.inkSecondary }]}>
-                  P {profile.proteinG ?? '—'} g
-                </Text>
-                <Text style={[styles.macroItem, { color: tokens.inkSecondary }]}>
-                  K {profile.carbsG ?? '—'} g
-                </Text>
-                <Text style={[styles.macroItem, { color: tokens.inkSecondary }]}>
-                  F {profile.fatG ?? '—'} g
-                </Text>
-              </View>
+      <BottomSheetShell ref={restSheetRef} title="Spontaner Rest Day">
+        <View style={styles.sheetOptions}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Zyklus um einen Tag nach hinten schieben"
+            onPress={() => void handleSpontaneousRest('shift_plus_one')}
+            style={({ pressed }) => [
+              styles.sheetOptionRow,
+              {
+                backgroundColor: tokens.inset,
+                borderColor: tokens.hairlineStrong,
+                opacity: pressed ? 0.8 : 1,
+              },
+            ]}
+          >
+            <CalendarClock
+              size={20}
+              strokeWidth={1.75}
+              color={tokens.accent.accentText}
+            />
+            <View style={styles.flexOne}>
+              <Text style={[styles.sheetOptionTitle, { color: tokens.inkBlack }]}>
+                +1 Tag schieben
+              </Text>
+              <Text style={[styles.bodySm, { color: tokens.inkSecondary }]}>
+                Heutiges Training und der restliche Zyklus rücken um 1 Tag nach hinten.
+              </Text>
             </View>
-          ) : (
-            <Text style={[styles.bodySm, { color: tokens.inkSecondary }]}>
-              Kalorien- und Makroziele wurden noch nicht festgelegt.
-            </Text>
-          )}
+          </Pressable>
+
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Heutiges Training überspringen"
+            onPress={() => void handleSpontaneousRest('skip')}
+            style={({ pressed }) => [
+              styles.sheetOptionRow,
+              {
+                backgroundColor: tokens.inset,
+                borderColor: tokens.hairlineStrong,
+                opacity: pressed ? 0.8 : 1,
+              },
+            ]}
+          >
+            <SkipForward
+              size={20}
+              strokeWidth={1.75}
+              color={tokens.ink}
+            />
+            <View style={styles.flexOne}>
+              <Text style={[styles.sheetOptionTitle, { color: tokens.inkBlack }]}>
+                Heute überspringen
+              </Text>
+              <Text style={[styles.bodySm, { color: tokens.inkSecondary }]}>
+                Das heutige Training fällt aus; die folgenden Tage bleiben unverändert.
+              </Text>
+            </View>
+          </Pressable>
         </View>
+      </BottomSheetShell>
 
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Profil und Ziele öffnen"
-          onPress={() => router.push('/profile/goals')}
-          style={({ pressed }) => [
-            styles.linkRow,
-            {
-              backgroundColor: tokens.inset,
-              borderColor: tokens.hairlineStrong,
-              opacity: pressed ? 0.85 : 1,
-            },
-          ]}
-        >
-          <Text style={[styles.linkText, { color: tokens.ink }]}>
-            {hasTargets ? 'Profil & Ziele bearbeiten' : 'Profil & Ziele einrichten'}
-          </Text>
-          <ChevronRight size={18} strokeWidth={1.75} color={tokens.inkSecondary} />
-        </Pressable>
-      </HairlineCard>
+      <BottomSheetShell ref={pullSheetRef} title="Nächstes Training vorziehen">
+        <View style={styles.sheetOptions}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Mit nächstem Trainingstag tauschen"
+            onPress={() => void handlePullForward('swap')}
+            style={({ pressed }) => [
+              styles.sheetOptionRow,
+              {
+                backgroundColor: tokens.inset,
+                borderColor: tokens.hairlineStrong,
+                opacity: pressed ? 0.8 : 1,
+              },
+            ]}
+          >
+            <ArrowLeftRight
+              size={20}
+              strokeWidth={1.75}
+              color={tokens.accent.accentText}
+            />
+            <View style={styles.flexOne}>
+              <Text style={[styles.sheetOptionTitle, { color: tokens.inkBlack }]}>
+                Mit nächstem Trainingstag tauschen
+              </Text>
+              <Text style={[styles.bodySm, { color: tokens.inkSecondary }]}>
+                {nextWorkout
+                  ? `Heute trainieren; am ${formatWeekdayShortDe(nextWorkout.date)} ${formatShortDateDe(nextWorkout.date)} ist dafür Rest Day.`
+                  : 'Tauscht heute mit dem nächsten geplanten Trainingstag.'}
+              </Text>
+            </View>
+          </Pressable>
 
-      <StatusBanner
-        variant="info"
-        label="Dynamischer Trainingsplan folgt in C.3"
-        description="In Schritt C.1 stehen Anmeldung, Offline-Basis, Profil und die Kalorien-/Makro-Zielberechnung bereit."
-      />
-    </ScrollView>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`Gesamten Zyklus um ${pullForwardDeltaLabel} vorziehen`}
+            onPress={() => void handlePullForward('pull_forward')}
+            style={({ pressed }) => [
+              styles.sheetOptionRow,
+              {
+                backgroundColor: tokens.inset,
+                borderColor: tokens.hairlineStrong,
+                opacity: pressed ? 0.8 : 1,
+              },
+            ]}
+          >
+            <FastForward
+              size={20}
+              strokeWidth={1.75}
+              color={tokens.ink}
+            />
+            <View style={styles.flexOne}>
+              <Text style={[styles.sheetOptionTitle, { color: tokens.inkBlack }]}>
+                Gesamten Zyklus um {pullForwardDeltaLabel} vorziehen (-{pullForwardDelta}{' '}
+                {pullForwardDelta === 1 ? 'Tag' : 'Tage'})
+              </Text>
+              <Text style={[styles.bodySm, { color: tokens.inkSecondary }]}>
+                Alle folgenden Tage im Zyklus rücken entsprechend nach vorne.
+              </Text>
+            </View>
+          </Pressable>
+        </View>
+      </BottomSheetShell>
+    </>
   );
 }
 
@@ -212,6 +1244,138 @@ const styles = StyleSheet.create({
   cutoffHint: {
     ...typography.monoCaption,
   },
+  flexOne: {
+    flex: 1,
+  },
+  resumeLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    flex: 1,
+  },
+  undoBanner: {
+    borderWidth: 1,
+    borderRadius: radii.lg,
+    padding: spacing.md,
+    gap: spacing.sm,
+  },
+  undoRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: spacing.sm,
+  },
+  undoCopy: {
+    flex: 1,
+    gap: 2,
+  },
+  undoTitle: {
+    ...typography.titleSm,
+  },
+  undoButton: {
+    minHeight: MIN_TOUCH_TARGET,
+    borderWidth: 1,
+    borderRadius: radii.md,
+    paddingHorizontal: spacing.md,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.xs,
+  },
+  undoButtonText: {
+    ...typography.label,
+  },
+  planCardBody: {
+    gap: spacing.md,
+  },
+  planHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+  },
+  editChip: {
+    minHeight: MIN_TOUCH_TARGET,
+    paddingHorizontal: spacing.sm,
+    borderRadius: radii.md,
+    borderWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+  },
+  editChipText: {
+    ...typography.caption,
+  },
+  emptyPlanWrap: {
+    gap: spacing.sm,
+  },
+  todaySummaryBox: {
+    gap: spacing.xs,
+  },
+  todayBadgesRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: spacing.xs,
+  },
+  statusBadge: {
+    paddingHorizontal: spacing.xs,
+    paddingVertical: 3,
+    borderRadius: radii.xs,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  statusBadgeText: {
+    ...typography.monoCaption,
+  },
+  timeChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: spacing.xs,
+    paddingVertical: 3,
+    borderRadius: radii.xs,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  restHeadingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+  },
+  todayMainTitle: {
+    ...typography.headingMd,
+  },
+  actionsStack: {
+    gap: spacing.xs,
+  },
+  scheduleSection: {
+    gap: spacing.sm,
+  },
+  rowsList: {
+    gap: spacing.xs,
+  },
+  scheduleRow: {
+    minHeight: MIN_TOUCH_TARGET,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: radii.md,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.xs,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  scheduleDateCol: {
+    minWidth: 46,
+    gap: 1,
+  },
+  monoRowLabel: {
+    ...typography.monoData,
+  },
+  monoRowSub: {
+    ...typography.monoCaption,
+  },
+  scheduleName: {
+    ...typography.bodySm,
+    flex: 1,
+  },
   cardHeader: {
     gap: spacing.xs,
     marginBottom: spacing.sm,
@@ -220,6 +1384,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.xs,
+    flex: 1,
   },
   cardTitle: {
     ...typography.titleSm,
@@ -260,5 +1425,20 @@ const styles = StyleSheet.create({
   },
   linkText: {
     ...typography.label,
+  },
+  sheetOptions: {
+    gap: spacing.sm,
+  },
+  sheetOptionRow: {
+    minHeight: 56,
+    borderWidth: 1,
+    borderRadius: radii.md,
+    padding: spacing.sm,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  sheetOptionTitle: {
+    ...typography.titleSm,
   },
 });

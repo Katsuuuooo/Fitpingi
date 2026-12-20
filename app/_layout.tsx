@@ -152,6 +152,13 @@ function RootNavigator() {
           headerBackTitle: 'Fertig',
         }}
       />
+      <Stack.Screen
+        name="plan/editor"
+        options={{
+          title: 'Trainingsplan',
+          headerBackTitle: 'Zurück',
+        }}
+      />
     </Stack>
   );
 }

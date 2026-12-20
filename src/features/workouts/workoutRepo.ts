@@ -786,10 +786,16 @@ export async function startFreeSession(
   return id;
 }
 
+export interface SessionPlanLink {
+  planRevisionId: string;
+  planSlotIndex: number;
+}
+
 export async function startSessionFromTemplate(
   userId: string,
   templateId: string,
   nowMs: number = Date.now(),
+  planLink: SessionPlanLink | null = null,
 ): Promise<string> {
   const existing = await db
     .select({ id: workoutSessions.id })
@@ -816,14 +822,19 @@ export async function startSessionFromTemplate(
 
   const sessionId = generateId();
   const logicalDate = computeLogicalDate(nowMs);
+  const planRevisionId = planLink?.planRevisionId ?? null;
+  const planSlotIndex =
+    planLink && Number.isInteger(planLink.planSlotIndex) && planLink.planSlotIndex >= 0
+      ? planLink.planSlotIndex
+      : null;
 
   await runInTransaction(async () => {
     await db.insert(workoutSessions).values({
       id: sessionId,
       userId,
       templateId: tpl.id,
-      planRevisionId: null,
-      planSlotIndex: null,
+      planRevisionId,
+      planSlotIndex,
       title: tpl.name,
       status: 'in_progress',
       startedAt: nowMs,
@@ -849,8 +860,8 @@ export async function startSessionFromTemplate(
         id: sessionId,
         user_id: userId,
         template_id: tpl.id,
-        plan_revision_id: null,
-        plan_slot_index: null,
+        plan_revision_id: planRevisionId,
+        plan_slot_index: planSlotIndex,
         title: tpl.name,
         status: 'in_progress',
         started_at: nowMs,
