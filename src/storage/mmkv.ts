@@ -1,0 +1,248 @@
+import * as Crypto from 'expo-crypto';
+import * as SecureStore from 'expo-secure-store';
+import { Platform } from 'react-native';
+import {
+  createMMKV,
+  deleteMMKV,
+  existsMMKV,
+  type MMKV,
+} from 'react-native-mmkv';
+
+import { DEFAULT_HUE_ANGLE, normalizeHueAngle } from '../theme/hueEngine';
+import {
+  DEFAULT_THEME_PREFERENCE,
+  isThemePreference,
+  MMKV_KEYS,
+  SECURE_STORE_KEYS,
+  STORAGE_IDS,
+  TRACKING_USER_STATE_KEYS,
+  type ThemePreference,
+} from './keys';
+
+export {
+  DEFAULT_THEME_PREFERENCE,
+  MMKV_KEYS,
+  SECURE_STORE_KEYS,
+  STORAGE_IDS,
+  TRACKING_USER_STATE_KEYS,
+  type ThemePreference,
+};
+
+// 16 CSPRNG bytes hex-encoded => 32 ASCII chars => strictly 32 UTF-8 bytes for AES-256.
+const AUTH_KEY_RANDOM_BYTES = 16;
+const AUTH_KEY_HEX_LENGTH = AUTH_KEY_RANDOM_BYTES * 2;
+const AUTH_KEY_HEX_REGEX = /^[0-9a-f]{32}$/;
+
+const SECURE_STORE_OPTIONS: SecureStore.SecureStoreOptions = {
+  keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY,
+};
+
+export const appPrefsStorage: MMKV = createMMKV({
+  id: STORAGE_IDS.appPrefs,
+});
+
+export const userStateStorage: MMKV = createMMKV({
+  id: STORAGE_IDS.userState,
+});
+
+let authStorageInstance: MMKV | null = null;
+let authStorageInitPromise: Promise<MMKV> | null = null;
+let authClearGeneration = 0;
+
+function bytesToHex(bytes: Uint8Array): string {
+  let out = '';
+  for (let i = 0; i < bytes.length; i += 1) {
+    out += bytes[i].toString(16).padStart(2, '0');
+  }
+  return out;
+}
+
+function isValidAes256HexKey(value: string | null): value is string {
+  return (
+    typeof value === 'string' &&
+    value.length === AUTH_KEY_HEX_LENGTH &&
+    AUTH_KEY_HEX_REGEX.test(value)
+  );
+}
+
+async function generateAndStoreAuthKey(): Promise<string> {
+  const bytes = await Crypto.getRandomBytesAsync(AUTH_KEY_RANDOM_BYTES);
+  const key = bytesToHex(bytes);
+  await SecureStore.setItemAsync(
+    SECURE_STORE_KEYS.authMmkvKey,
+    key,
+    SECURE_STORE_OPTIONS,
+  );
+  return key;
+}
+
+function openEncryptedAuthStorage(encryptionKey: string): MMKV {
+  const instance = createMMKV({
+    id: STORAGE_IDS.authSession,
+    encryptionKey,
+    encryptionType: 'AES-256',
+  });
+  // Eager probe to catch key mismatch / CRC corruption immediately on boot.
+  instance.getAllKeys();
+  return instance;
+}
+
+function safelyDeleteAuthStoreFile(): void {
+  try {
+    if (existsMMKV(STORAGE_IDS.authSession)) {
+      deleteMMKV(STORAGE_IDS.authSession);
+    }
+  } catch {
+    // Best-effort cleanup before recreating a fresh encrypted store.
+  }
+}
+
+async function createAuthStorageInternal(): Promise<MMKV> {
+  if (Platform.OS === 'web') {
+    // react-native-mmkv v4 explicitly throws if `encryptionKey` is passed on Web.
+    return createMMKV({ id: STORAGE_IDS.authSession });
+  }
+
+  // Propagate transient Keychain/Keystore read errors to the boot error boundary
+  // instead of treating them as a missing key and wiping `fitpingi.auth-session`.
+  const storedKey = await SecureStore.getItemAsync(
+    SECURE_STORE_KEYS.authMmkvKey,
+    SECURE_STORE_OPTIONS,
+  );
+
+  if (isValidAes256HexKey(storedKey)) {
+    try {
+      return openEncryptedAuthStorage(storedKey);
+    } catch {
+      // Fail closed on decryption/integrity failure: wipe ciphertext and rotate key.
+      safelyDeleteAuthStoreFile();
+      const rotatedKey = await generateAndStoreAuthKey();
+      return openEncryptedAuthStorage(rotatedKey);
+    }
+  }
+
+  // Missing (`null`) or malformed key value: wipe any orphaned encrypted store and rotate.
+  safelyDeleteAuthStoreFile();
+  const freshKey = await generateAndStoreAuthKey();
+  return openEncryptedAuthStorage(freshKey);
+}
+
+/**
+ * Lazily initializes the AES-256 encrypted `fitpingi.auth-session` MMKV v4 store
+ * (unencrypted fallback on Web where MMKV encryption throws). Must complete before
+ * mounting `AuthGuard`.
+ */
+export async function initAuthStorage(): Promise<MMKV> {
+  if (authStorageInstance !== null) {
+    return authStorageInstance;
+  }
+  if (authStorageInitPromise === null) {
+    const clearGenAtStart = authClearGeneration;
+    authStorageInitPromise = createAuthStorageInternal()
+      .then((instance) => {
+        if (authClearGeneration !== clearGenAtStart) {
+          instance.clearAll();
+        }
+        authStorageInstance = instance;
+        return instance;
+      })
+      .catch((error: unknown) => {
+        authStorageInitPromise = null;
+        throw error;
+      });
+  }
+  return authStorageInitPromise;
+}
+
+export function getAuthStorage(): MMKV {
+  if (authStorageInstance === null) {
+    throw new Error(
+      'Auth storage is not initialized. Await initAuthStorage() before calling getAuthStorage().',
+    );
+  }
+  return authStorageInstance;
+}
+
+/**
+ * Async storage adapter for `@supabase/supabase-js` backed by `fitpingi.auth-session`.
+ */
+export const supabaseAuthStorageAdapter = {
+  async getItem(key: string): Promise<string | null> {
+    const store = await initAuthStorage();
+    return store.getString(key) ?? null;
+  },
+  async setItem(key: string, value: string): Promise<void> {
+    const store = await initAuthStorage();
+    store.set(key, value);
+  },
+  async removeItem(key: string): Promise<void> {
+    const store = await initAuthStorage();
+    store.remove(key);
+  },
+};
+
+export function getHueAngle(): number {
+  const raw = appPrefsStorage.getNumber(MMKV_KEYS.appPrefs.hueAngle);
+  if (raw === undefined) {
+    return DEFAULT_HUE_ANGLE;
+  }
+  return normalizeHueAngle(raw);
+}
+
+export function setHueAngle(hueAngle: number): number {
+  const normalized = normalizeHueAngle(hueAngle);
+  appPrefsStorage.set(MMKV_KEYS.appPrefs.hueAngle, normalized);
+  return normalized;
+}
+
+export function getThemePreference(): ThemePreference {
+  const raw = appPrefsStorage.getString(MMKV_KEYS.appPrefs.themePreference);
+  return isThemePreference(raw) ? raw : DEFAULT_THEME_PREFERENCE;
+}
+
+export function setThemePreference(preference: ThemePreference): void {
+  const next: ThemePreference = isThemePreference(preference)
+    ? preference
+    : DEFAULT_THEME_PREFERENCE;
+  appPrefsStorage.set(MMKV_KEYS.appPrefs.themePreference, next);
+}
+
+function clearAuthStorage(): void {
+  // Mark any in-flight initAuthStorage() as stale so it clears its instance before resolving.
+  authClearGeneration += 1;
+  if (authStorageInstance !== null) {
+    authStorageInstance.clearAll();
+  } else {
+    safelyDeleteAuthStoreFile();
+  }
+}
+
+/**
+ * Logout lifecycle: clears `fitpingi.user-state` and `fitpingi.auth-session`,
+ * preserving device preferences (`fitpingi.app-prefs`).
+ */
+export function clearUserStateOnLogout(): void {
+  userStateStorage.clearAll();
+  clearAuthStorage();
+}
+
+/**
+ * Tracking-reset lifecycle: removes ONLY the 4 non-identity tracking keys from
+ * `fitpingi.user-state`, preserving `activeUserId`, `fitpingi.app-prefs`, and
+ * `fitpingi.auth-session`.
+ */
+export function clearTrackingUserStateOnReset(): void {
+  for (const key of TRACKING_USER_STATE_KEYS) {
+    userStateStorage.remove(key);
+  }
+}
+
+/**
+ * Account-deletion lifecycle: wipes all 3 MMKV stores (`app-prefs`, `user-state`,
+ * and `auth-session`).
+ */
+export function clearAllStoresOnDelete(): void {
+  appPrefsStorage.clearAll();
+  userStateStorage.clearAll();
+  clearAuthStorage();
+}

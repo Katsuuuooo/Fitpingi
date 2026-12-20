@@ -1,6 +1,6 @@
 # Project: Fitpingi
 
-> **Projektkontext:** Rein private, unveröffentlichte Personal-App (React Native + Expo + TypeScript, iOS & Android) für Training, dynamischen Trainingsplan und einfache Ernährung gemäß `/home/antigravity/upload/2ff41e94-3d31-4af5-9e02-cfceab58ee2f/plan-final.md`. Strikte `/plan`-Gate-Steuerung: **Schritt A** (Option 1 „Schweizer Monochrom-Studio“, `hueAngle = 215°`) abgeschlossen; **Schritt B** (Fundament) in Bearbeitung; **Schritt C** startet erst nach ausdrücklicher Nutzerfreigabe und hält nach jedem der 4 Unterkapitel an.
+> **Projektkontext:** Rein private, unveröffentlichte Personal-App (React Native + Expo + TypeScript, iOS & Android) für Training, dynamischen Trainingsplan und einfache Ernährung gemäß `/home/antigravity/upload/2ff41e94-3d31-4af5-9e02-cfceab58ee2f/plan-final.md`. Strikte `/plan`-Gate-Steuerung: **Schritt A** (Option 1 „Schweizer Monochrom-Studio“, `hueAngle = 215°`) und **Schritt B** (Fundament) abgeschlossen & genehmigt; **Schritt C.1** abgeschlossen & verifiziert (**HARD STOP — wartet auf Nutzerbestätigung vor C.2**).
 
 ## Architecture
 - **Offline-First Local Core:** `expo-sqlite` (`enableFTS: true`, `WAL`, `foreign_keys = ON`) mit `drizzle-orm` (SQLite) als primäre 0-ms-Lese-/Schreibquelle; isolierte MMKV-v4-Instanzen (`fitpingi.app-prefs` für `hueAngle`/`themePreference`, `fitpingi.user-state` für `activeUserId`/`aiConsentGranted`/`aiConsentTimestampMs`/`activeSessionId`/`activeTimerNotificationId`, `fitpingi.auth-session` mit explizitem `encryptionType: 'AES-256'` und `<= 32` UTF-8-Bytes-Schlüssel in `expo-secure-store`).
@@ -38,8 +38,8 @@ Every feature from `plan-final.md` is assigned a gated milestone (`Schritt B`, `
 | # | Name | Scope | Dependencies | Status |
 |---|------|-------|--------------|--------|
 | 0 | Schritt A: Design-Auswahl | Auswahl Design-Stil & Start-`hueAngle` aus `VoltAgent/awesome-design-md` | none | DONE (Option 1 + `215°`) |
-| 1 | Schritt B: Fundament | `.gitignore`, `DESIGN.md`, `SCHEMA.md`, `PLAN.md`, `PROJECT.md` (strictly NO app code) | Milestone 0 | IN_PROGRESS |
-| 2 | Schritt C.1: Auth, Profil & Ziele | Scaffolding, Schema/Migrations/RLS/Sync, Auth/Offline, Profil & Makro-Logik + Unit Tests | Milestone 1 + User Gate Approval | PLANNED |
+| 1 | Schritt B: Fundament | `.gitignore`, `DESIGN.md`, `SCHEMA.md`, `PLAN.md`, `PROJECT.md` (strictly NO app code) | Milestone 0 | DONE |
+| 2 | Schritt C.1: Auth, Profil & Ziele | Scaffolding, Schema/Migrations/RLS/Sync, Auth/Offline, Profil & Makro-Logik + Unit Tests | Milestone 1 + User Gate Approval | DONE (verifiziert: 6/6 Testdateien, 76/76 Tests, tsc/lint/drizzle/expo-doctor OK; wartet auf Nutzerbestätigung vor C.2) |
 | 3 | Schritt C.2: Übungskatalog & Workout-Logging | ExerciseDB v1 + FTS5, Templates, Resumable Session, `L\|R` Split-Blöcke, PRs, Rest-Timer + Unit Tests | Milestone 2 + User Confirmation | PLANNED |
 | 4 | Schritt C.3: Dynamischer Trainingsplan | Plan-Revisionen, Scheduler, Auto-Shift, 1-Tap-Undo, Rest-Day 2-Tap-Dialog + Unit Tests | Milestone 3 + User Confirmation | PLANNED |
 | 5 | Schritt C.4: Ernährung, Export & Settings | DE-Seed + FTS5, OFF Barcode, Gemini `parse-food` Edge Function, JSON/CSV-ZIP Export, Reset/Delete + Unit Tests | Milestone 4 + User Confirmation | PLANNED |
@@ -55,7 +55,7 @@ Every feature from `plan-final.md` is assigned a gated milestone (`Schritt B`, `
 ```text
 Fitpingi/
 ├── .gitignore                  # Includes .agents/ (teamwork metadata excluded from git)
-├── .env.example                # EXPO_PUBLIC_SUPABASE_URL & publishable key only
+├── .env.example                # EXPO_PUBLIC_SUPABASE_URL & EXPO_PUBLIC_SUPABASE_ANON_KEY (Publishable Key nutzt denselben Slot)
 ├── DESIGN.md                   # Schritt B visual & RN system tokens
 ├── SCHEMA.md                   # Schritt B SQLite/Drizzle + Supabase + conceptual Phase 3 schema
 ├── PLAN.md                     # Schritt B gated implementation & test plan (DE)

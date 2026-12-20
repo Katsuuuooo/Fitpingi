@@ -1,0 +1,42 @@
+export type ThemePreference = 'system' | 'light' | 'dark';
+
+export const DEFAULT_THEME_PREFERENCE: ThemePreference = 'system';
+
+export const STORAGE_IDS = {
+  appPrefs: 'fitpingi.app-prefs',
+  userState: 'fitpingi.user-state',
+  authSession: 'fitpingi.auth-session',
+} as const;
+
+export const SECURE_STORE_KEYS = {
+  authMmkvKey: 'fitpingi.auth-session.aes256-key',
+} as const;
+
+export const MMKV_KEYS = {
+  appPrefs: {
+    hueAngle: 'hueAngle',
+    themePreference: 'themePreference',
+  },
+  userState: {
+    activeUserId: 'activeUserId',
+    aiConsentGranted: 'aiConsentGranted',
+    aiConsentTimestampMs: 'aiConsentTimestampMs',
+    activeSessionId: 'activeSessionId',
+    activeTimerNotificationId: 'activeTimerNotificationId',
+  },
+} as const;
+
+/**
+ * The 4 non-identity user-state keys removed by `resetTrackingData()`,
+ * deliberately preserving `activeUserId`.
+ */
+export const TRACKING_USER_STATE_KEYS = [
+  MMKV_KEYS.userState.aiConsentGranted,
+  MMKV_KEYS.userState.aiConsentTimestampMs,
+  MMKV_KEYS.userState.activeSessionId,
+  MMKV_KEYS.userState.activeTimerNotificationId,
+] as const;
+
+export function isThemePreference(value: unknown): value is ThemePreference {
+  return value === 'system' || value === 'light' || value === 'dark';
+}

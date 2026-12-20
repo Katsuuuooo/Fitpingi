@@ -1,0 +1,221 @@
+import {
+  Geist_400Regular,
+  Geist_500Medium,
+  Geist_600SemiBold,
+  Geist_700Bold,
+} from '@expo-google-fonts/geist';
+import {
+  GeistMono_400Regular,
+  GeistMono_500Medium,
+  GeistMono_600SemiBold,
+} from '@expo-google-fonts/geist-mono';
+import { BottomSheetModalProvider } from '@gorhom/bottom-sheet';
+import { useFonts } from 'expo-font';
+import { Stack, useRouter, useSegments } from 'expo-router';
+import * as SplashScreen from 'expo-splash-screen';
+import React, { useCallback, useEffect, useState } from 'react';
+import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+
+import { ActionButton, StatusBanner } from '@/components/ui';
+import { initializeDatabase } from '@/db/client';
+import { AuthProvider, useAuth } from '@/features/auth/AuthProvider';
+import { initAuthStorage } from '@/storage/mmkv';
+import { spacing } from '@/theme/tokens';
+import { ThemeProvider, useTheme } from '@/theme/ThemeProvider';
+import { FONT_FAMILY, typography } from '@/theme/typography';
+
+void SplashScreen.preventAutoHideAsync();
+
+function BootErrorScreen({
+  message,
+  onRetry,
+}: {
+  message: string;
+  onRetry: () => void;
+}) {
+  const { tokens } = useTheme();
+
+  return (
+    <View style={[styles.centered, { backgroundColor: tokens.canvas }]}>
+      <View style={styles.errorWrap}>
+        <Text style={[styles.errorTitle, { color: tokens.inkBlack }]}>
+          Start fehlgeschlagen
+        </Text>
+        <StatusBanner
+          variant="error"
+          label="Lokaler Speicher konnte nicht initialisiert werden"
+          description={message}
+        />
+        <ActionButton
+          variant="primary"
+          label="Erneut versuchen"
+          onPress={onRetry}
+        />
+      </View>
+    </View>
+  );
+}
+
+function BootLoadingScreen() {
+  const { tokens } = useTheme();
+
+  return (
+    <View style={[styles.centered, { backgroundColor: tokens.canvas }]}>
+      <ActivityIndicator size="large" color={tokens.accent.accentText} />
+    </View>
+  );
+}
+
+function RootNavigator() {
+  const { isAuthenticated, isLoading } = useAuth();
+  const { tokens } = useTheme();
+  const segments = useSegments();
+  const router = useRouter();
+
+  useEffect(() => {
+    if (isLoading) {
+      return;
+    }
+
+    const inAuthGroup = segments[0] === '(auth)';
+    if (!isAuthenticated && !inAuthGroup) {
+      router.replace('/(auth)/login');
+    } else if (isAuthenticated && inAuthGroup) {
+      router.replace('/(tabs)');
+    }
+  }, [isAuthenticated, isLoading, router, segments]);
+
+  if (isLoading) {
+    return <BootLoadingScreen />;
+  }
+
+  return (
+    <Stack
+      screenOptions={{
+        headerStyle: { backgroundColor: tokens.canvas },
+        headerTintColor: tokens.ink,
+        headerTitleStyle: {
+          fontFamily: FONT_FAMILY.geistSemiBold,
+          fontSize: 16,
+          color: tokens.ink,
+        },
+        headerShadowVisible: false,
+        contentStyle: { backgroundColor: tokens.canvas },
+      }}
+    >
+      <Stack.Screen name="(auth)/login" options={{ headerShown: false }} />
+      <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+      <Stack.Screen
+        name="profile/goals"
+        options={{
+          title: 'Profil & Ziele',
+          headerBackTitle: 'Zurück',
+        }}
+      />
+    </Stack>
+  );
+}
+
+export default function RootLayout() {
+  const [fontsLoaded, fontError] = useFonts({
+    Geist_400Regular,
+    Geist_500Medium,
+    Geist_600SemiBold,
+    Geist_700Bold,
+    GeistMono_400Regular,
+    GeistMono_500Medium,
+    GeistMono_600SemiBold,
+  });
+
+  const [initAttempt, setInitAttempt] = useState(0);
+  const [infraReady, setInfraReady] = useState(false);
+  const [initError, setInitError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    const bootstrapInfra = async () => {
+      setInitError(null);
+      setInfraReady(false);
+      try {
+        await Promise.all([initializeDatabase(), initAuthStorage()]);
+        if (!cancelled) {
+          setInfraReady(true);
+        }
+      } catch (error: unknown) {
+        if (!cancelled) {
+          setInitError(
+            error instanceof Error
+              ? error.message
+              : 'Unbekannter Fehler beim Start der App.',
+          );
+        }
+      }
+    };
+
+    void bootstrapInfra();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [initAttempt]);
+
+  const handleRetry = useCallback(() => {
+    setInitAttempt((prev) => prev + 1);
+  }, []);
+
+  const fontsReady = fontsLoaded || fontError !== null;
+  const splashCanHide = fontsReady && (infraReady || initError !== null);
+
+  useEffect(() => {
+    if (splashCanHide) {
+      void SplashScreen.hideAsync().catch(() => {
+        // Ignore duplicate hide calls.
+      });
+    }
+  }, [splashCanHide]);
+
+  // Exact provider nesting order:
+  // SafeAreaProvider -> GestureHandlerRootView -> BottomSheetModalProvider -> ThemeProvider -> AuthProvider -> Stack.
+  return (
+    <SafeAreaProvider>
+      <GestureHandlerRootView style={styles.root}>
+        <BottomSheetModalProvider>
+          <ThemeProvider>
+            {initError !== null ? (
+              <BootErrorScreen message={initError} onRetry={handleRetry} />
+            ) : !fontsReady || !infraReady ? (
+              <BootLoadingScreen />
+            ) : (
+              <AuthProvider>
+                <RootNavigator />
+              </AuthProvider>
+            )}
+          </ThemeProvider>
+        </BottomSheetModalProvider>
+      </GestureHandlerRootView>
+    </SafeAreaProvider>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: {
+    flex: 1,
+  },
+  centered: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: spacing.md,
+  },
+  errorWrap: {
+    width: '100%',
+    maxWidth: 420,
+    gap: spacing.md,
+  },
+  errorTitle: {
+    ...typography.headingLg,
+  },
+});

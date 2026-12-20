@@ -1,0 +1,2919 @@
+{
+  "version": "6",
+  "dialect": "sqlite",
+  "id": "3724b22f-61bd-4d60-9fb0-cbee008dbac4",
+  "prevId": "00000000-0000-0000-0000-000000000000",
+  "tables": {
+    "custom_exercises": {
+      "name": "custom_exercises",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "aliases": {
+          "name": "aliases",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "''"
+        },
+        "equipment": {
+          "name": "equipment",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "primary_muscles_json": {
+          "name": "primary_muscles_json",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "secondary_muscles_json": {
+          "name": "secondary_muscles_json",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'[]'"
+        },
+        "default_load_mode": {
+          "name": "default_load_mode",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'external_weight'"
+        },
+        "default_side_mode": {
+          "name": "default_side_mode",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'bilateral'"
+        },
+        "default_coupling_mode": {
+          "name": "default_coupling_mode",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'both'"
+        },
+        "notes": {
+          "name": "notes",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "deleted_at": {
+          "name": "deleted_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "idx_custom_exercises_user": {
+          "name": "idx_custom_exercises_user",
+          "columns": [
+            "user_id"
+          ],
+          "isUnique": false,
+          "where": "deleted_at IS NULL"
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "chk_custom_exercises_name": {
+          "name": "chk_custom_exercises_name",
+          "value": "length(trim(name)) > 0"
+        },
+        "chk_custom_exercises_primary_muscles": {
+          "name": "chk_custom_exercises_primary_muscles",
+          "value": "json_valid(primary_muscles_json) AND json_type(primary_muscles_json) = 'array' AND json_array_length(primary_muscles_json) >= 1"
+        },
+        "chk_custom_exercises_secondary_muscles": {
+          "name": "chk_custom_exercises_secondary_muscles",
+          "value": "json_valid(secondary_muscles_json) AND json_type(secondary_muscles_json) = 'array'"
+        },
+        "chk_custom_exercises_default_load_mode": {
+          "name": "chk_custom_exercises_default_load_mode",
+          "value": "default_load_mode IN ('external_weight', 'weighted_bodyweight', 'bodyweight', 'assisted_bodyweight')"
+        },
+        "chk_custom_exercises_default_side_mode": {
+          "name": "chk_custom_exercises_default_side_mode",
+          "value": "default_side_mode IN ('bilateral', 'unilateral_split')"
+        },
+        "chk_custom_exercises_default_coupling_mode": {
+          "name": "chk_custom_exercises_default_coupling_mode",
+          "value": "default_coupling_mode IN ('both', 'weight_only', 'reps_only', 'none')"
+        }
+      }
+    },
+    "exercise_catalog": {
+      "name": "exercise_catalog",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "provider": {
+          "name": "provider",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'exercisedb_v1'"
+        },
+        "external_id": {
+          "name": "external_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "name_en": {
+          "name": "name_en",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "body_part_en": {
+          "name": "body_part_en",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "equipment": {
+          "name": "equipment",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "gif_url": {
+          "name": "gif_url",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "primary_muscles_json": {
+          "name": "primary_muscles_json",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "secondary_muscles_json": {
+          "name": "secondary_muscles_json",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'[]'"
+        },
+        "raw_target_muscles_json": {
+          "name": "raw_target_muscles_json",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'[]'"
+        },
+        "raw_secondary_muscles_json": {
+          "name": "raw_secondary_muscles_json",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'[]'"
+        },
+        "instructions_en_json": {
+          "name": "instructions_en_json",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'[]'"
+        },
+        "suggested_load_mode": {
+          "name": "suggested_load_mode",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'external_weight'"
+        },
+        "suggested_side_mode": {
+          "name": "suggested_side_mode",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'bilateral'"
+        },
+        "catalog_version": {
+          "name": "catalog_version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 1
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "chk_exercise_catalog_primary_muscles": {
+          "name": "chk_exercise_catalog_primary_muscles",
+          "value": "json_valid(primary_muscles_json) AND json_type(primary_muscles_json) = 'array'"
+        },
+        "chk_exercise_catalog_secondary_muscles": {
+          "name": "chk_exercise_catalog_secondary_muscles",
+          "value": "json_valid(secondary_muscles_json) AND json_type(secondary_muscles_json) = 'array'"
+        },
+        "chk_exercise_catalog_raw_target_muscles": {
+          "name": "chk_exercise_catalog_raw_target_muscles",
+          "value": "json_valid(raw_target_muscles_json) AND json_type(raw_target_muscles_json) = 'array'"
+        },
+        "chk_exercise_catalog_raw_secondary_muscles": {
+          "name": "chk_exercise_catalog_raw_secondary_muscles",
+          "value": "json_valid(raw_secondary_muscles_json) AND json_type(raw_secondary_muscles_json) = 'array'"
+        },
+        "chk_exercise_catalog_instructions_en": {
+          "name": "chk_exercise_catalog_instructions_en",
+          "value": "json_valid(instructions_en_json) AND json_type(instructions_en_json) = 'array'"
+        },
+        "chk_exercise_catalog_suggested_load_mode": {
+          "name": "chk_exercise_catalog_suggested_load_mode",
+          "value": "suggested_load_mode IN ('external_weight', 'weighted_bodyweight', 'bodyweight', 'assisted_bodyweight')"
+        },
+        "chk_exercise_catalog_suggested_side_mode": {
+          "name": "chk_exercise_catalog_suggested_side_mode",
+          "value": "suggested_side_mode IN ('bilateral', 'unilateral_split')"
+        }
+      }
+    },
+    "exercise_translations_de": {
+      "name": "exercise_translations_de",
+      "columns": {
+        "exercise_id": {
+          "name": "exercise_id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "name_de": {
+          "name": "name_de",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "aliases_de": {
+          "name": "aliases_de",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "''"
+        },
+        "instructions_de_json": {
+          "name": "instructions_de_json",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'[]'"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "exercise_translations_de_exercise_id_exercise_catalog_id_fk": {
+          "name": "exercise_translations_de_exercise_id_exercise_catalog_id_fk",
+          "tableFrom": "exercise_translations_de",
+          "tableTo": "exercise_catalog",
+          "columnsFrom": [
+            "exercise_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "chk_exercise_translations_de_instructions": {
+          "name": "chk_exercise_translations_de_instructions",
+          "value": "json_valid(instructions_de_json)"
+        }
+      }
+    },
+    "food_items": {
+      "name": "food_items",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "seed_key": {
+          "name": "seed_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "barcode": {
+          "name": "barcode",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "brand": {
+          "name": "brand",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "kcal_per_100": {
+          "name": "kcal_per_100",
+          "type": "real",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "protein_per_100": {
+          "name": "protein_per_100",
+          "type": "real",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "carbs_per_100": {
+          "name": "carbs_per_100",
+          "type": "real",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "fat_per_100": {
+          "name": "fat_per_100",
+          "type": "real",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "unit_base": {
+          "name": "unit_base",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'100g'"
+        },
+        "serving_name": {
+          "name": "serving_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "serving_size_base_units": {
+          "name": "serving_size_base_units",
+          "type": "real",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "source": {
+          "name": "source",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "verification_status": {
+          "name": "verification_status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "last_used_at": {
+          "name": "last_used_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "deleted_at": {
+          "name": "deleted_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "uq_food_items_user_barcode": {
+          "name": "uq_food_items_user_barcode",
+          "columns": [
+            "user_id",
+            "barcode"
+          ],
+          "isUnique": true,
+          "where": "barcode IS NOT NULL AND deleted_at IS NULL"
+        },
+        "uq_food_items_user_seed": {
+          "name": "uq_food_items_user_seed",
+          "columns": [
+            "user_id",
+            "seed_key"
+          ],
+          "isUnique": true,
+          "where": "seed_key IS NOT NULL AND deleted_at IS NULL"
+        },
+        "idx_food_items_recent": {
+          "name": "idx_food_items_recent",
+          "columns": [
+            "user_id",
+            "\"last_used_at\" DESC"
+          ],
+          "isUnique": false,
+          "where": "deleted_at IS NULL"
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "chk_food_items_name": {
+          "name": "chk_food_items_name",
+          "value": "length(trim(name)) > 0"
+        },
+        "chk_food_items_kcal_per_100": {
+          "name": "chk_food_items_kcal_per_100",
+          "value": "kcal_per_100 >= 0"
+        },
+        "chk_food_items_protein_per_100": {
+          "name": "chk_food_items_protein_per_100",
+          "value": "protein_per_100 >= 0"
+        },
+        "chk_food_items_carbs_per_100": {
+          "name": "chk_food_items_carbs_per_100",
+          "value": "carbs_per_100 >= 0"
+        },
+        "chk_food_items_fat_per_100": {
+          "name": "chk_food_items_fat_per_100",
+          "value": "fat_per_100 >= 0"
+        },
+        "chk_food_items_unit_base": {
+          "name": "chk_food_items_unit_base",
+          "value": "unit_base IN ('100g', '100ml')"
+        },
+        "chk_food_items_serving_size": {
+          "name": "chk_food_items_serving_size",
+          "value": "serving_size_base_units IS NULL OR serving_size_base_units > 0"
+        },
+        "chk_food_items_source": {
+          "name": "chk_food_items_source",
+          "value": "source IN ('seed', 'open_food_facts', 'manual', 'ai')"
+        },
+        "chk_food_items_verification_status": {
+          "name": "chk_food_items_verification_status",
+          "value": "verification_status IN ('verified', 'unverified_estimate')"
+        }
+      }
+    },
+    "nutrition_entries": {
+      "name": "nutrition_entries",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "food_item_id": {
+          "name": "food_item_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "item_name": {
+          "name": "item_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "brand_snapshot": {
+          "name": "brand_snapshot",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "amount_value": {
+          "name": "amount_value",
+          "type": "real",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "amount_unit": {
+          "name": "amount_unit",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "grams_equivalent": {
+          "name": "grams_equivalent",
+          "type": "real",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "kcal": {
+          "name": "kcal",
+          "type": "real",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "protein_g": {
+          "name": "protein_g",
+          "type": "real",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "carbs_g": {
+          "name": "carbs_g",
+          "type": "real",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "fat_g": {
+          "name": "fat_g",
+          "type": "real",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "source": {
+          "name": "source",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "verification_status": {
+          "name": "verification_status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "logged_at": {
+          "name": "logged_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "logical_date": {
+          "name": "logical_date",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "deleted_at": {
+          "name": "deleted_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "idx_nutrition_entries_day": {
+          "name": "idx_nutrition_entries_day",
+          "columns": [
+            "user_id",
+            "logical_date",
+            "\"logged_at\" ASC"
+          ],
+          "isUnique": false,
+          "where": "deleted_at IS NULL"
+        }
+      },
+      "foreignKeys": {
+        "nutrition_entries_food_item_id_food_items_id_fk": {
+          "name": "nutrition_entries_food_item_id_food_items_id_fk",
+          "tableFrom": "nutrition_entries",
+          "tableTo": "food_items",
+          "columnsFrom": [
+            "food_item_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "chk_nutrition_entries_item_name": {
+          "name": "chk_nutrition_entries_item_name",
+          "value": "length(trim(item_name)) > 0"
+        },
+        "chk_nutrition_entries_amount_value": {
+          "name": "chk_nutrition_entries_amount_value",
+          "value": "amount_value > 0"
+        },
+        "chk_nutrition_entries_amount_unit": {
+          "name": "chk_nutrition_entries_amount_unit",
+          "value": "amount_unit IN ('g', 'ml', 'serving')"
+        },
+        "chk_nutrition_entries_grams_equivalent": {
+          "name": "chk_nutrition_entries_grams_equivalent",
+          "value": "grams_equivalent IS NULL OR grams_equivalent >= 0"
+        },
+        "chk_nutrition_entries_kcal": {
+          "name": "chk_nutrition_entries_kcal",
+          "value": "kcal >= 0"
+        },
+        "chk_nutrition_entries_protein_g": {
+          "name": "chk_nutrition_entries_protein_g",
+          "value": "protein_g >= 0"
+        },
+        "chk_nutrition_entries_carbs_g": {
+          "name": "chk_nutrition_entries_carbs_g",
+          "value": "carbs_g >= 0"
+        },
+        "chk_nutrition_entries_fat_g": {
+          "name": "chk_nutrition_entries_fat_g",
+          "value": "fat_g >= 0"
+        },
+        "chk_nutrition_entries_source": {
+          "name": "chk_nutrition_entries_source",
+          "value": "source IN ('seed', 'open_food_facts', 'manual', 'ai')"
+        },
+        "chk_nutrition_entries_verification_status": {
+          "name": "chk_nutrition_entries_verification_status",
+          "value": "verification_status IN ('verified', 'unverified_estimate')"
+        }
+      }
+    },
+    "plan_overrides": {
+      "name": "plan_overrides",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "training_plan_id": {
+          "name": "training_plan_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "revision_id": {
+          "name": "revision_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "logical_date": {
+          "name": "logical_date",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "override_type": {
+          "name": "override_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "origin_date": {
+          "name": "origin_date",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "shift_days": {
+          "name": "shift_days",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "swapped_with_date": {
+          "name": "swapped_with_date",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "target_slot_index": {
+          "name": "target_slot_index",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "target_template_id": {
+          "name": "target_template_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "shift_batch_id": {
+          "name": "shift_batch_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "reverted_at": {
+          "name": "reverted_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "deleted_at": {
+          "name": "deleted_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "idx_plan_overrides_active": {
+          "name": "idx_plan_overrides_active",
+          "columns": [
+            "training_plan_id",
+            "logical_date"
+          ],
+          "isUnique": false,
+          "where": "deleted_at IS NULL AND reverted_at IS NULL"
+        }
+      },
+      "foreignKeys": {
+        "plan_overrides_training_plan_id_training_plans_id_fk": {
+          "name": "plan_overrides_training_plan_id_training_plans_id_fk",
+          "tableFrom": "plan_overrides",
+          "tableTo": "training_plans",
+          "columnsFrom": [
+            "training_plan_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "plan_overrides_revision_id_plan_revisions_id_fk": {
+          "name": "plan_overrides_revision_id_plan_revisions_id_fk",
+          "tableFrom": "plan_overrides",
+          "tableTo": "plan_revisions",
+          "columnsFrom": [
+            "revision_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "plan_overrides_target_template_id_workout_templates_id_fk": {
+          "name": "plan_overrides_target_template_id_workout_templates_id_fk",
+          "tableFrom": "plan_overrides",
+          "tableTo": "workout_templates",
+          "columnsFrom": [
+            "target_template_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "chk_plan_overrides_override_type": {
+          "name": "chk_plan_overrides_override_type",
+          "value": "override_type IN ('auto_shift', 'manual_shift', 'missed', 'skipped', 'swap', 'pull_forward')"
+        },
+        "chk_plan_overrides_target_slot_index": {
+          "name": "chk_plan_overrides_target_slot_index",
+          "value": "target_slot_index IS NULL OR target_slot_index >= 0"
+        }
+      }
+    },
+    "plan_revision_slots": {
+      "name": "plan_revision_slots",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "plan_revision_id": {
+          "name": "plan_revision_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "slot_index": {
+          "name": "slot_index",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "slot_type": {
+          "name": "slot_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "template_id": {
+          "name": "template_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "deleted_at": {
+          "name": "deleted_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "uq_plan_revision_slots_idx": {
+          "name": "uq_plan_revision_slots_idx",
+          "columns": [
+            "plan_revision_id",
+            "slot_index"
+          ],
+          "isUnique": true,
+          "where": "deleted_at IS NULL"
+        }
+      },
+      "foreignKeys": {
+        "plan_revision_slots_plan_revision_id_plan_revisions_id_fk": {
+          "name": "plan_revision_slots_plan_revision_id_plan_revisions_id_fk",
+          "tableFrom": "plan_revision_slots",
+          "tableTo": "plan_revisions",
+          "columnsFrom": [
+            "plan_revision_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "plan_revision_slots_template_id_workout_templates_id_fk": {
+          "name": "plan_revision_slots_template_id_workout_templates_id_fk",
+          "tableFrom": "plan_revision_slots",
+          "tableTo": "workout_templates",
+          "columnsFrom": [
+            "template_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "chk_plan_revision_slots_slot_index": {
+          "name": "chk_plan_revision_slots_slot_index",
+          "value": "slot_index >= 0"
+        },
+        "chk_plan_revision_slots_slot_type": {
+          "name": "chk_plan_revision_slots_slot_type",
+          "value": "slot_type IN ('workout', 'rest')"
+        },
+        "chk_plan_revision_slots_template_xor": {
+          "name": "chk_plan_revision_slots_template_xor",
+          "value": "(slot_type = 'workout' AND template_id IS NOT NULL) OR (slot_type = 'rest' AND template_id IS NULL)"
+        }
+      }
+    },
+    "plan_revisions": {
+      "name": "plan_revisions",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "training_plan_id": {
+          "name": "training_plan_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "revision_number": {
+          "name": "revision_number",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "effective_from_date": {
+          "name": "effective_from_date",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "cycle_start_date": {
+          "name": "cycle_start_date",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "planned_time_local": {
+          "name": "planned_time_local",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "cycle_length_days": {
+          "name": "cycle_length_days",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "deleted_at": {
+          "name": "deleted_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "uq_plan_revisions_number": {
+          "name": "uq_plan_revisions_number",
+          "columns": [
+            "training_plan_id",
+            "revision_number"
+          ],
+          "isUnique": true,
+          "where": "deleted_at IS NULL"
+        },
+        "idx_plan_revisions_lookup": {
+          "name": "idx_plan_revisions_lookup",
+          "columns": [
+            "training_plan_id",
+            "\"effective_from_date\" DESC",
+            "\"revision_number\" DESC"
+          ],
+          "isUnique": false,
+          "where": "deleted_at IS NULL"
+        }
+      },
+      "foreignKeys": {
+        "plan_revisions_training_plan_id_training_plans_id_fk": {
+          "name": "plan_revisions_training_plan_id_training_plans_id_fk",
+          "tableFrom": "plan_revisions",
+          "tableTo": "training_plans",
+          "columnsFrom": [
+            "training_plan_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "chk_plan_revisions_revision_number": {
+          "name": "chk_plan_revisions_revision_number",
+          "value": "revision_number >= 1"
+        },
+        "chk_plan_revisions_cycle_length_days": {
+          "name": "chk_plan_revisions_cycle_length_days",
+          "value": "cycle_length_days >= 1"
+        },
+        "chk_plan_revisions_planned_time_local": {
+          "name": "chk_plan_revisions_planned_time_local",
+          "value": "planned_time_local IS NULL OR (length(planned_time_local) = 5 AND (planned_time_local GLOB '[01][0-9]:[0-5][0-9]' OR planned_time_local GLOB '2[0-3]:[0-5][0-9]'))"
+        }
+      }
+    },
+    "profiles": {
+      "name": "profiles",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "display_name": {
+          "name": "display_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "height_cm": {
+          "name": "height_cm",
+          "type": "real",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "weight_kg": {
+          "name": "weight_kg",
+          "type": "real",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "birth_date": {
+          "name": "birth_date",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "birth_date_precision": {
+          "name": "birth_date_precision",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'full'"
+        },
+        "mifflin_variant": {
+          "name": "mifflin_variant",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'unspecified'"
+        },
+        "activity_level": {
+          "name": "activity_level",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'moderate'"
+        },
+        "activity_factor": {
+          "name": "activity_factor",
+          "type": "real",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 1.55
+        },
+        "goal_type": {
+          "name": "goal_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'maintain'"
+        },
+        "goal_offset_kcal": {
+          "name": "goal_offset_kcal",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 0
+        },
+        "calorie_target_kcal": {
+          "name": "calorie_target_kcal",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "is_calorie_manual_override": {
+          "name": "is_calorie_manual_override",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": false
+        },
+        "protein_g": {
+          "name": "protein_g",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "carbs_g": {
+          "name": "carbs_g",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "fat_g": {
+          "name": "fat_g",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "is_protein_fixed": {
+          "name": "is_protein_fixed",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": false
+        },
+        "is_carbs_fixed": {
+          "name": "is_carbs_fixed",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": false
+        },
+        "is_fat_fixed": {
+          "name": "is_fat_fixed",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": false
+        },
+        "default_warmup_rest_sec": {
+          "name": "default_warmup_rest_sec",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 120
+        },
+        "default_working_rest_sec": {
+          "name": "default_working_rest_sec",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 120
+        },
+        "default_dropset_rest_sec": {
+          "name": "default_dropset_rest_sec",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 60
+        },
+        "default_failure_rest_sec": {
+          "name": "default_failure_rest_sec",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 150
+        },
+        "onboarding_completed_at": {
+          "name": "onboarding_completed_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "deleted_at": {
+          "name": "deleted_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "profiles_user_id_unique": {
+          "name": "profiles_user_id_unique",
+          "columns": [
+            "user_id"
+          ],
+          "isUnique": true
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "chk_profiles_height_cm": {
+          "name": "chk_profiles_height_cm",
+          "value": "height_cm IS NULL OR (height_cm > 0 AND height_cm <= 300)"
+        },
+        "chk_profiles_weight_kg": {
+          "name": "chk_profiles_weight_kg",
+          "value": "weight_kg IS NULL OR (weight_kg > 0 AND weight_kg <= 500)"
+        },
+        "chk_profiles_birth_date_precision": {
+          "name": "chk_profiles_birth_date_precision",
+          "value": "birth_date_precision IN ('full', 'year')"
+        },
+        "chk_profiles_mifflin_variant": {
+          "name": "chk_profiles_mifflin_variant",
+          "value": "mifflin_variant IN ('male', 'female', 'unspecified')"
+        },
+        "chk_profiles_activity_level": {
+          "name": "chk_profiles_activity_level",
+          "value": "activity_level IN ('sedentary', 'light', 'moderate', 'active', 'very_active', 'custom')"
+        },
+        "chk_profiles_activity_factor": {
+          "name": "chk_profiles_activity_factor",
+          "value": "activity_factor >= 1.0 AND activity_factor <= 3.0"
+        },
+        "chk_profiles_goal_type": {
+          "name": "chk_profiles_goal_type",
+          "value": "goal_type IN ('lose', 'maintain', 'gain')"
+        },
+        "chk_profiles_calorie_target_kcal": {
+          "name": "chk_profiles_calorie_target_kcal",
+          "value": "calorie_target_kcal IS NULL OR calorie_target_kcal >= 0"
+        },
+        "chk_profiles_is_calorie_manual_override": {
+          "name": "chk_profiles_is_calorie_manual_override",
+          "value": "is_calorie_manual_override IN (0, 1)"
+        },
+        "chk_profiles_protein_g": {
+          "name": "chk_profiles_protein_g",
+          "value": "protein_g IS NULL OR protein_g >= 0"
+        },
+        "chk_profiles_carbs_g": {
+          "name": "chk_profiles_carbs_g",
+          "value": "carbs_g IS NULL OR carbs_g >= 0"
+        },
+        "chk_profiles_fat_g": {
+          "name": "chk_profiles_fat_g",
+          "value": "fat_g IS NULL OR fat_g >= 0"
+        },
+        "chk_profiles_is_protein_fixed": {
+          "name": "chk_profiles_is_protein_fixed",
+          "value": "is_protein_fixed IN (0, 1)"
+        },
+        "chk_profiles_is_carbs_fixed": {
+          "name": "chk_profiles_is_carbs_fixed",
+          "value": "is_carbs_fixed IN (0, 1)"
+        },
+        "chk_profiles_is_fat_fixed": {
+          "name": "chk_profiles_is_fat_fixed",
+          "value": "is_fat_fixed IN (0, 1)"
+        },
+        "chk_profiles_default_warmup_rest_sec": {
+          "name": "chk_profiles_default_warmup_rest_sec",
+          "value": "default_warmup_rest_sec >= 0"
+        },
+        "chk_profiles_default_working_rest_sec": {
+          "name": "chk_profiles_default_working_rest_sec",
+          "value": "default_working_rest_sec >= 0"
+        },
+        "chk_profiles_default_dropset_rest_sec": {
+          "name": "chk_profiles_default_dropset_rest_sec",
+          "value": "default_dropset_rest_sec >= 0"
+        },
+        "chk_profiles_default_failure_rest_sec": {
+          "name": "chk_profiles_default_failure_rest_sec",
+          "value": "default_failure_rest_sec >= 0"
+        }
+      }
+    },
+    "session_exercises": {
+      "name": "session_exercises",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "session_id": {
+          "name": "session_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "exercise_source": {
+          "name": "exercise_source",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "catalog_exercise_id": {
+          "name": "catalog_exercise_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "custom_exercise_id": {
+          "name": "custom_exercise_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "exercise_name_snapshot": {
+          "name": "exercise_name_snapshot",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "sort_order": {
+          "name": "sort_order",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "load_mode": {
+          "name": "load_mode",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'external_weight'"
+        },
+        "side_mode": {
+          "name": "side_mode",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'bilateral'"
+        },
+        "coupling_mode": {
+          "name": "coupling_mode",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'both'"
+        },
+        "rest_seconds": {
+          "name": "rest_seconds",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "side_switch_rest_seconds": {
+          "name": "side_switch_rest_seconds",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 0
+        },
+        "notes": {
+          "name": "notes",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "deleted_at": {
+          "name": "deleted_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "idx_session_exercises_order": {
+          "name": "idx_session_exercises_order",
+          "columns": [
+            "session_id",
+            "sort_order"
+          ],
+          "isUnique": false,
+          "where": "deleted_at IS NULL"
+        },
+        "idx_session_exercises_user_catalog": {
+          "name": "idx_session_exercises_user_catalog",
+          "columns": [
+            "user_id",
+            "catalog_exercise_id"
+          ],
+          "isUnique": false,
+          "where": "deleted_at IS NULL"
+        },
+        "idx_session_exercises_user_custom": {
+          "name": "idx_session_exercises_user_custom",
+          "columns": [
+            "user_id",
+            "custom_exercise_id"
+          ],
+          "isUnique": false,
+          "where": "deleted_at IS NULL"
+        }
+      },
+      "foreignKeys": {
+        "session_exercises_session_id_workout_sessions_id_fk": {
+          "name": "session_exercises_session_id_workout_sessions_id_fk",
+          "tableFrom": "session_exercises",
+          "tableTo": "workout_sessions",
+          "columnsFrom": [
+            "session_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "session_exercises_catalog_exercise_id_exercise_catalog_id_fk": {
+          "name": "session_exercises_catalog_exercise_id_exercise_catalog_id_fk",
+          "tableFrom": "session_exercises",
+          "tableTo": "exercise_catalog",
+          "columnsFrom": [
+            "catalog_exercise_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "session_exercises_custom_exercise_id_custom_exercises_id_fk": {
+          "name": "session_exercises_custom_exercise_id_custom_exercises_id_fk",
+          "tableFrom": "session_exercises",
+          "tableTo": "custom_exercises",
+          "columnsFrom": [
+            "custom_exercise_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "chk_session_exercises_source": {
+          "name": "chk_session_exercises_source",
+          "value": "exercise_source IN ('catalog', 'custom')"
+        },
+        "chk_session_exercises_ref_xor": {
+          "name": "chk_session_exercises_ref_xor",
+          "value": "(exercise_source = 'catalog' AND catalog_exercise_id IS NOT NULL AND custom_exercise_id IS NULL) OR (exercise_source = 'custom' AND custom_exercise_id IS NOT NULL AND catalog_exercise_id IS NULL)"
+        },
+        "chk_session_exercises_sort_order": {
+          "name": "chk_session_exercises_sort_order",
+          "value": "sort_order >= 0"
+        },
+        "chk_session_exercises_load_mode": {
+          "name": "chk_session_exercises_load_mode",
+          "value": "load_mode IN ('external_weight', 'weighted_bodyweight', 'bodyweight', 'assisted_bodyweight')"
+        },
+        "chk_session_exercises_side_mode": {
+          "name": "chk_session_exercises_side_mode",
+          "value": "side_mode IN ('bilateral', 'unilateral_split')"
+        },
+        "chk_session_exercises_coupling_mode": {
+          "name": "chk_session_exercises_coupling_mode",
+          "value": "coupling_mode IN ('both', 'weight_only', 'reps_only', 'none')"
+        },
+        "chk_session_exercises_rest_seconds": {
+          "name": "chk_session_exercises_rest_seconds",
+          "value": "rest_seconds IS NULL OR rest_seconds >= 0"
+        },
+        "chk_session_exercises_side_switch_rest": {
+          "name": "chk_session_exercises_side_switch_rest",
+          "value": "side_switch_rest_seconds >= 0"
+        }
+      }
+    },
+    "sync_cursors": {
+      "name": "sync_cursors",
+      "columns": {
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "table_name": {
+          "name": "table_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "last_pulled_server_at": {
+          "name": "last_pulled_server_at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "last_sync_status": {
+          "name": "last_sync_status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'idle'"
+        },
+        "last_error": {
+          "name": "last_error",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "sync_cursors_user_id_table_name_pk": {
+          "columns": [
+            "user_id",
+            "table_name"
+          ],
+          "name": "sync_cursors_user_id_table_name_pk"
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "chk_sync_cursors_table_name": {
+          "name": "chk_sync_cursors_table_name",
+          "value": "table_name IN ('profiles', 'custom_exercises', 'workout_templates', 'training_plans', 'food_items', 'template_exercises', 'plan_revisions', 'nutrition_entries', 'template_sets', 'plan_revision_slots', 'plan_overrides', 'workout_sessions', 'session_exercises', 'workout_sets')"
+        },
+        "chk_sync_cursors_last_sync_status": {
+          "name": "chk_sync_cursors_last_sync_status",
+          "value": "last_sync_status IN ('idle', 'syncing', 'ok', 'error')"
+        }
+      }
+    },
+    "sync_outbox": {
+      "name": "sync_outbox",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "table_name": {
+          "name": "table_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "record_id": {
+          "name": "record_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "operation": {
+          "name": "operation",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "payload_json": {
+          "name": "payload_json",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "priority_rank": {
+          "name": "priority_rank",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "available_at_ms": {
+          "name": "available_at_ms",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "attempt_count": {
+          "name": "attempt_count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 0
+        },
+        "next_retry_at_ms": {
+          "name": "next_retry_at_ms",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 0
+        },
+        "last_error": {
+          "name": "last_error",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'pending'"
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "uq_sync_outbox_pending": {
+          "name": "uq_sync_outbox_pending",
+          "columns": [
+            "user_id",
+            "table_name",
+            "record_id"
+          ],
+          "isUnique": true,
+          "where": "status = 'pending'"
+        },
+        "idx_sync_outbox_drain": {
+          "name": "idx_sync_outbox_drain",
+          "columns": [
+            "user_id",
+            "status",
+            "priority_rank",
+            "available_at_ms",
+            "created_at"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "chk_sync_outbox_table_name": {
+          "name": "chk_sync_outbox_table_name",
+          "value": "table_name IN ('profiles', 'custom_exercises', 'workout_templates', 'training_plans', 'food_items', 'template_exercises', 'plan_revisions', 'nutrition_entries', 'template_sets', 'plan_revision_slots', 'plan_overrides', 'workout_sessions', 'session_exercises', 'workout_sets')"
+        },
+        "chk_sync_outbox_operation": {
+          "name": "chk_sync_outbox_operation",
+          "value": "operation IN ('upsert', 'delete')"
+        },
+        "chk_sync_outbox_payload_json": {
+          "name": "chk_sync_outbox_payload_json",
+          "value": "json_valid(payload_json)"
+        },
+        "chk_sync_outbox_priority_rank": {
+          "name": "chk_sync_outbox_priority_rank",
+          "value": "priority_rank BETWEEN 0 AND 5"
+        },
+        "chk_sync_outbox_status": {
+          "name": "chk_sync_outbox_status",
+          "value": "status IN ('pending', 'in_flight', 'failed_permanent')"
+        }
+      }
+    },
+    "template_exercises": {
+      "name": "template_exercises",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "template_id": {
+          "name": "template_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "exercise_source": {
+          "name": "exercise_source",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "catalog_exercise_id": {
+          "name": "catalog_exercise_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "custom_exercise_id": {
+          "name": "custom_exercise_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "sort_order": {
+          "name": "sort_order",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "default_load_mode": {
+          "name": "default_load_mode",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'external_weight'"
+        },
+        "default_side_mode": {
+          "name": "default_side_mode",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'bilateral'"
+        },
+        "default_coupling_mode": {
+          "name": "default_coupling_mode",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'both'"
+        },
+        "rest_seconds": {
+          "name": "rest_seconds",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "side_switch_rest_seconds": {
+          "name": "side_switch_rest_seconds",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 0
+        },
+        "notes": {
+          "name": "notes",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "deleted_at": {
+          "name": "deleted_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "idx_template_exercises_order": {
+          "name": "idx_template_exercises_order",
+          "columns": [
+            "template_id",
+            "sort_order"
+          ],
+          "isUnique": false,
+          "where": "deleted_at IS NULL"
+        }
+      },
+      "foreignKeys": {
+        "template_exercises_template_id_workout_templates_id_fk": {
+          "name": "template_exercises_template_id_workout_templates_id_fk",
+          "tableFrom": "template_exercises",
+          "tableTo": "workout_templates",
+          "columnsFrom": [
+            "template_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "template_exercises_catalog_exercise_id_exercise_catalog_id_fk": {
+          "name": "template_exercises_catalog_exercise_id_exercise_catalog_id_fk",
+          "tableFrom": "template_exercises",
+          "tableTo": "exercise_catalog",
+          "columnsFrom": [
+            "catalog_exercise_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "template_exercises_custom_exercise_id_custom_exercises_id_fk": {
+          "name": "template_exercises_custom_exercise_id_custom_exercises_id_fk",
+          "tableFrom": "template_exercises",
+          "tableTo": "custom_exercises",
+          "columnsFrom": [
+            "custom_exercise_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "chk_template_exercises_source": {
+          "name": "chk_template_exercises_source",
+          "value": "exercise_source IN ('catalog', 'custom')"
+        },
+        "chk_template_exercises_ref_xor": {
+          "name": "chk_template_exercises_ref_xor",
+          "value": "(exercise_source = 'catalog' AND catalog_exercise_id IS NOT NULL AND custom_exercise_id IS NULL) OR (exercise_source = 'custom' AND custom_exercise_id IS NOT NULL AND catalog_exercise_id IS NULL)"
+        },
+        "chk_template_exercises_sort_order": {
+          "name": "chk_template_exercises_sort_order",
+          "value": "sort_order >= 0"
+        },
+        "chk_template_exercises_default_load_mode": {
+          "name": "chk_template_exercises_default_load_mode",
+          "value": "default_load_mode IN ('external_weight', 'weighted_bodyweight', 'bodyweight', 'assisted_bodyweight')"
+        },
+        "chk_template_exercises_default_side_mode": {
+          "name": "chk_template_exercises_default_side_mode",
+          "value": "default_side_mode IN ('bilateral', 'unilateral_split')"
+        },
+        "chk_template_exercises_default_coupling_mode": {
+          "name": "chk_template_exercises_default_coupling_mode",
+          "value": "default_coupling_mode IN ('both', 'weight_only', 'reps_only', 'none')"
+        },
+        "chk_template_exercises_rest_seconds": {
+          "name": "chk_template_exercises_rest_seconds",
+          "value": "rest_seconds IS NULL OR rest_seconds >= 0"
+        },
+        "chk_template_exercises_side_switch_rest": {
+          "name": "chk_template_exercises_side_switch_rest",
+          "value": "side_switch_rest_seconds >= 0"
+        }
+      }
+    },
+    "template_sets": {
+      "name": "template_sets",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "template_exercise_id": {
+          "name": "template_exercise_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "set_number": {
+          "name": "set_number",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "side": {
+          "name": "side",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'both'"
+        },
+        "set_type": {
+          "name": "set_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'working'"
+        },
+        "target_weight_kg": {
+          "name": "target_weight_kg",
+          "type": "real",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "target_reps": {
+          "name": "target_reps",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "rest_seconds_override": {
+          "name": "rest_seconds_override",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "deleted_at": {
+          "name": "deleted_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "uq_template_sets_active_slot": {
+          "name": "uq_template_sets_active_slot",
+          "columns": [
+            "template_exercise_id",
+            "set_number",
+            "side"
+          ],
+          "isUnique": true,
+          "where": "deleted_at IS NULL"
+        }
+      },
+      "foreignKeys": {
+        "template_sets_template_exercise_id_template_exercises_id_fk": {
+          "name": "template_sets_template_exercise_id_template_exercises_id_fk",
+          "tableFrom": "template_sets",
+          "tableTo": "template_exercises",
+          "columnsFrom": [
+            "template_exercise_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "chk_template_sets_set_number": {
+          "name": "chk_template_sets_set_number",
+          "value": "set_number >= 1"
+        },
+        "chk_template_sets_side": {
+          "name": "chk_template_sets_side",
+          "value": "side IN ('both', 'left', 'right')"
+        },
+        "chk_template_sets_set_type": {
+          "name": "chk_template_sets_set_type",
+          "value": "set_type IN ('warmup', 'working', 'dropset', 'failure')"
+        },
+        "chk_template_sets_target_weight_kg": {
+          "name": "chk_template_sets_target_weight_kg",
+          "value": "target_weight_kg IS NULL OR target_weight_kg >= 0"
+        },
+        "chk_template_sets_target_reps": {
+          "name": "chk_template_sets_target_reps",
+          "value": "target_reps IS NULL OR target_reps >= 0"
+        },
+        "chk_template_sets_rest_override": {
+          "name": "chk_template_sets_rest_override",
+          "value": "rest_seconds_override IS NULL OR rest_seconds_override >= 0"
+        }
+      }
+    },
+    "training_plans": {
+      "name": "training_plans",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "is_active": {
+          "name": "is_active",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "deleted_at": {
+          "name": "deleted_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "uq_training_plans_one_active": {
+          "name": "uq_training_plans_one_active",
+          "columns": [
+            "user_id"
+          ],
+          "isUnique": true,
+          "where": "is_active = 1 AND deleted_at IS NULL"
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "chk_training_plans_name": {
+          "name": "chk_training_plans_name",
+          "value": "length(trim(name)) > 0"
+        },
+        "chk_training_plans_is_active": {
+          "name": "chk_training_plans_is_active",
+          "value": "is_active IN (0, 1)"
+        }
+      }
+    },
+    "workout_sessions": {
+      "name": "workout_sessions",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "template_id": {
+          "name": "template_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "plan_revision_id": {
+          "name": "plan_revision_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "plan_slot_index": {
+          "name": "plan_slot_index",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "title": {
+          "name": "title",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'in_progress'"
+        },
+        "started_at": {
+          "name": "started_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "logical_date": {
+          "name": "logical_date",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "completed_at": {
+          "name": "completed_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "timer_ends_at_ms": {
+          "name": "timer_ends_at_ms",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "timer_total_seconds": {
+          "name": "timer_total_seconds",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "timer_active_set_id": {
+          "name": "timer_active_set_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "timer_kind": {
+          "name": "timer_kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "notes": {
+          "name": "notes",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "deleted_at": {
+          "name": "deleted_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "uq_workout_sessions_one_active": {
+          "name": "uq_workout_sessions_one_active",
+          "columns": [
+            "user_id"
+          ],
+          "isUnique": true,
+          "where": "status = 'in_progress' AND deleted_at IS NULL"
+        },
+        "idx_workout_sessions_user_date": {
+          "name": "idx_workout_sessions_user_date",
+          "columns": [
+            "user_id",
+            "logical_date"
+          ],
+          "isUnique": false,
+          "where": "deleted_at IS NULL"
+        },
+        "idx_workout_sessions_user_status_completed": {
+          "name": "idx_workout_sessions_user_status_completed",
+          "columns": [
+            "user_id",
+            "status",
+            "\"completed_at\" DESC"
+          ],
+          "isUnique": false,
+          "where": "deleted_at IS NULL"
+        }
+      },
+      "foreignKeys": {
+        "workout_sessions_template_id_workout_templates_id_fk": {
+          "name": "workout_sessions_template_id_workout_templates_id_fk",
+          "tableFrom": "workout_sessions",
+          "tableTo": "workout_templates",
+          "columnsFrom": [
+            "template_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "workout_sessions_plan_revision_id_plan_revisions_id_fk": {
+          "name": "workout_sessions_plan_revision_id_plan_revisions_id_fk",
+          "tableFrom": "workout_sessions",
+          "tableTo": "plan_revisions",
+          "columnsFrom": [
+            "plan_revision_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "chk_workout_sessions_plan_slot_index": {
+          "name": "chk_workout_sessions_plan_slot_index",
+          "value": "plan_slot_index IS NULL OR plan_slot_index >= 0"
+        },
+        "chk_workout_sessions_status": {
+          "name": "chk_workout_sessions_status",
+          "value": "status IN ('in_progress', 'completed', 'discarded')"
+        },
+        "chk_workout_sessions_timer_total_seconds": {
+          "name": "chk_workout_sessions_timer_total_seconds",
+          "value": "timer_total_seconds IS NULL OR timer_total_seconds >= 0"
+        },
+        "chk_workout_sessions_timer_kind": {
+          "name": "chk_workout_sessions_timer_kind",
+          "value": "timer_kind IS NULL OR timer_kind IN ('rest', 'side_switch')"
+        }
+      }
+    },
+    "workout_sets": {
+      "name": "workout_sets",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "session_exercise_id": {
+          "name": "session_exercise_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "set_number": {
+          "name": "set_number",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "side": {
+          "name": "side",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'both'"
+        },
+        "set_type": {
+          "name": "set_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'working'"
+        },
+        "weight_kg": {
+          "name": "weight_kg",
+          "type": "real",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "reps": {
+          "name": "reps",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "rest_seconds_override": {
+          "name": "rest_seconds_override",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "is_completed": {
+          "name": "is_completed",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": false
+        },
+        "completed_at": {
+          "name": "completed_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "deleted_at": {
+          "name": "deleted_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "uq_workout_sets_active_slot": {
+          "name": "uq_workout_sets_active_slot",
+          "columns": [
+            "session_exercise_id",
+            "set_number",
+            "side"
+          ],
+          "isUnique": true,
+          "where": "deleted_at IS NULL"
+        }
+      },
+      "foreignKeys": {
+        "workout_sets_session_exercise_id_session_exercises_id_fk": {
+          "name": "workout_sets_session_exercise_id_session_exercises_id_fk",
+          "tableFrom": "workout_sets",
+          "tableTo": "session_exercises",
+          "columnsFrom": [
+            "session_exercise_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "chk_workout_sets_set_number": {
+          "name": "chk_workout_sets_set_number",
+          "value": "set_number >= 1"
+        },
+        "chk_workout_sets_side": {
+          "name": "chk_workout_sets_side",
+          "value": "side IN ('both', 'left', 'right')"
+        },
+        "chk_workout_sets_set_type": {
+          "name": "chk_workout_sets_set_type",
+          "value": "set_type IN ('warmup', 'working', 'dropset', 'failure')"
+        },
+        "chk_workout_sets_weight_kg": {
+          "name": "chk_workout_sets_weight_kg",
+          "value": "weight_kg IS NULL OR weight_kg >= 0"
+        },
+        "chk_workout_sets_reps": {
+          "name": "chk_workout_sets_reps",
+          "value": "reps IS NULL OR reps >= 0"
+        },
+        "chk_workout_sets_rest_override": {
+          "name": "chk_workout_sets_rest_override",
+          "value": "rest_seconds_override IS NULL OR rest_seconds_override >= 0"
+        },
+        "chk_workout_sets_is_completed": {
+          "name": "chk_workout_sets_is_completed",
+          "value": "is_completed IN (0, 1)"
+        }
+      }
+    },
+    "workout_templates": {
+      "name": "workout_templates",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "description": {
+          "name": "description",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "is_archived": {
+          "name": "is_archived",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "deleted_at": {
+          "name": "deleted_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "idx_workout_templates_user": {
+          "name": "idx_workout_templates_user",
+          "columns": [
+            "user_id"
+          ],
+          "isUnique": false,
+          "where": "deleted_at IS NULL"
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "chk_workout_templates_name": {
+          "name": "chk_workout_templates_name",
+          "value": "length(trim(name)) > 0"
+        },
+        "chk_workout_templates_is_archived": {
+          "name": "chk_workout_templates_is_archived",
+          "value": "is_archived IN (0, 1)"
+        }
+      }
+    }
+  },
+  "views": {},
+  "enums": {},
+  "_meta": {
+    "schemas": {},
+    "tables": {},
+    "columns": {}
+  },
+  "internal": {
+    "indexes": {
+      "idx_food_items_recent": {
+        "columns": {
+          "\"last_used_at\" DESC": {
+            "isExpression": true
+          }
+        }
+      },
+      "idx_nutrition_entries_day": {
+        "columns": {
+          "\"logged_at\" ASC": {
+            "isExpression": true
+          }
+        }
+      },
+      "idx_plan_revisions_lookup": {
+        "columns": {
+          "\"effective_from_date\" DESC": {
+            "isExpression": true
+          },
+          "\"revision_number\" DESC": {
+            "isExpression": true
+          }
+        }
+      },
+      "idx_workout_sessions_user_status_completed": {
+        "columns": {
+          "\"completed_at\" DESC": {
+            "isExpression": true
+          }
+        }
+      }
+    }
+  }
+}
