@@ -1,15 +1,20 @@
 import { BottomSheetModal } from '@gorhom/bottom-sheet';
+import * as Haptics from 'expo-haptics';
 import { useFocusEffect, useRouter } from 'expo-router';
 import {
   ArrowDown,
   ArrowUp,
   Check,
   CopyCheck,
+  Flame,
   Minus,
   MoreHorizontal,
   Plus,
+  Radio,
   RefreshCw,
   Trash2,
+  Trophy,
+  Zap,
 } from 'lucide-react-native';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
@@ -22,6 +27,7 @@ import {
   View,
 } from 'react-native';
 import { KeyboardStickyView } from 'react-native-keyboard-controller';
+import Animated, { FadeInDown, FadeOutUp } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import {
@@ -52,8 +58,14 @@ import {
   type GlobalRestDefaults,
 } from '@/domain/workouts/prAndVolume';
 import type { PriorSetMatch } from '@/domain/workouts/priorMatching';
+import type { IncomingCheerEvent } from '@/domain/social/socialDomain';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { getProfile } from '@/features/profile/profileRepo';
+import {
+  isSessionLiveShared,
+  setLiveWorkoutSharingEnabled,
+  subscribeToIncomingCheers,
+} from '@/features/social/socialService';
 import { registerExercisePickerCallback } from '@/features/workouts/exercisePickerBridge';
 import {
   cancelRestTimerNotification,
@@ -140,6 +152,12 @@ export default function ActiveWorkoutScreen() {
     hasOverride: boolean;
   } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [liveShared, setLiveShared] = useState(false);
+  const [liveShareBusy, setLiveShareBusy] = useState(false);
+  const [activeCheer, setActiveCheer] = useState<IncomingCheerEvent | null>(
+    null,
+  );
+  const cheerTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const reload = useCallback(async () => {
     if (!userId) return;
@@ -149,6 +167,7 @@ export default function ActiveWorkoutScreen() {
         getProfile(userId),
       ]);
       setSession(active);
+      setLiveShared(active ? isSessionLiveShared(active.id) : false);
       setClockMs(Date.now());
       if (profile) {
         setGlobalRest({
@@ -168,6 +187,55 @@ export default function ActiveWorkoutScreen() {
       void reload();
     }, [reload]),
   );
+
+  // Subscribe to realtime "Anfeuern" cheers from friends while live sharing is active.
+  useEffect(() => {
+    if (!userId || !session || !liveShared) {
+      return;
+    }
+    const unsub = subscribeToIncomingCheers(userId, (cheer) => {
+      setActiveCheer(cheer);
+      void Haptics.notificationAsync(
+        Haptics.NotificationFeedbackType.Success,
+      ).catch(() => undefined);
+      if (cheerTimeoutRef.current !== null) {
+        clearTimeout(cheerTimeoutRef.current);
+      }
+      cheerTimeoutRef.current = setTimeout(() => {
+        cheerTimeoutRef.current = null;
+        setActiveCheer(null);
+      }, 4500);
+    });
+    return () => {
+      unsub();
+      if (cheerTimeoutRef.current !== null) {
+        clearTimeout(cheerTimeoutRef.current);
+        cheerTimeoutRef.current = null;
+      }
+    };
+  }, [liveShared, session, userId]);
+
+  const handleToggleLiveShare = useCallback(async () => {
+    if (!userId || !session || liveShareBusy) return;
+    setLiveShareBusy(true);
+    try {
+      const next = await setLiveWorkoutSharingEnabled(
+        userId,
+        session,
+        !liveShared,
+      );
+      setLiveShared(next);
+    } catch (err: unknown) {
+      Alert.alert(
+        'Live-Teilen',
+        err instanceof Error
+          ? err.message
+          : 'Live-Teilen konnte nicht umgeschaltet werden.',
+      );
+    } finally {
+      setLiveShareBusy(false);
+    }
+  }, [liveShareBusy, liveShared, session, userId]);
 
   // Live session elapsed clock + rest-timer visibility clock.
   useEffect(() => {
@@ -523,28 +591,105 @@ export default function ActiveWorkoutScreen() {
             {formatRestDuration(elapsedSec)} · {session.logicalDate}
           </Text>
         </View>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Training beenden"
-          disabled={busy}
-          onPress={() => void handleFinishPress()}
-          style={({ pressed }) => [
-            styles.finishBtn,
+        <View style={styles.headerActions}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={
+              liveShared
+                ? 'Live-Teilen für dieses Training beenden'
+                : 'Dieses Training live mit Freunden teilen'
+            }
+            accessibilityState={{ selected: liveShared }}
+            disabled={liveShareBusy}
+            onPress={() => void handleToggleLiveShare()}
+            style={({ pressed }) => [
+              styles.liveChip,
+              {
+                backgroundColor: liveShared
+                  ? tokens.accent.accentSubtleBg
+                  : tokens.inset,
+                borderColor: liveShared
+                  ? tokens.accent.accentBorder
+                  : tokens.hairlineStrong,
+                opacity: pressed || liveShareBusy ? 0.75 : 1,
+              },
+            ]}
+          >
+            <Radio
+              size={14}
+              strokeWidth={1.75}
+              color={liveShared ? tokens.accent.accentText : tokens.inkSecondary}
+            />
+            <Text
+              style={[
+                styles.liveChipText,
+                {
+                  color: liveShared ? tokens.accent.accentText : tokens.ink,
+                },
+              ]}
+            >
+              {liveShared ? 'Live' : 'Privat'}
+            </Text>
+          </Pressable>
+
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Training beenden"
+            disabled={busy}
+            onPress={() => void handleFinishPress()}
+            style={({ pressed }) => [
+              styles.finishBtn,
+              {
+                backgroundColor: tokens.accent.accentFill,
+                borderColor: tokens.accent.accentBorder,
+                opacity: pressed || busy ? 0.8 : 1,
+              },
+            ]}
+          >
+            <Check size={16} strokeWidth={2.25} color={tokens.accent.onAccentText} />
+            <Text
+              style={[styles.finishText, { color: tokens.accent.onAccentText }]}
+            >
+              Beenden
+            </Text>
+          </Pressable>
+        </View>
+      </View>
+
+      {activeCheer ? (
+        <Animated.View
+          entering={FadeInDown.duration(220)}
+          exiting={FadeOutUp.duration(180)}
+          style={[
+            styles.cheerBanner,
             {
-              backgroundColor: tokens.accent.accentFill,
-              borderColor: tokens.accent.accentBorder,
-              opacity: pressed || busy ? 0.8 : 1,
+              backgroundColor: tokens.accent.accentSubtleBg,
+              borderBottomColor: tokens.accent.accentBorder,
             },
           ]}
         >
-          <Check size={16} strokeWidth={2.25} color={tokens.accent.onAccentText} />
-          <Text
-            style={[styles.finishText, { color: tokens.accent.onAccentText }]}
-          >
-            Beenden
-          </Text>
-        </Pressable>
-      </View>
+          {activeCheer.iconKey === 'zap' ? (
+            <Zap size={18} strokeWidth={2} color={tokens.accent.accentText} />
+          ) : activeCheer.iconKey === 'trophy' ? (
+            <Trophy size={18} strokeWidth={2} color={tokens.accent.accentText} />
+          ) : (
+            <Flame size={18} strokeWidth={2} color={tokens.accent.accentText} />
+          )}
+          <View style={styles.sessionMeta}>
+            <Text
+              style={[styles.cheerTitle, { color: tokens.accent.accentText }]}
+              numberOfLines={1}
+            >
+              {activeCheer.senderDisplayName}
+              {activeCheer.senderHandle ? ` (@${activeCheer.senderHandle})` : ''}{' '}
+              feuert dich an
+            </Text>
+            <Text style={[styles.bodySm, { color: tokens.ink }]} numberOfLines={2}>
+              {activeCheer.message}
+            </Text>
+          </View>
+        </Animated.View>
+      ) : null}
 
       <ScrollView
         contentContainerStyle={[
@@ -1420,5 +1565,33 @@ const styles = StyleSheet.create({
   },
   bodySm: {
     ...typography.bodySm,
+  },
+  headerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+  },
+  liveChip: {
+    minHeight: MIN_TOUCH_TARGET,
+    paddingHorizontal: spacing.sm,
+    borderRadius: radii.md,
+    borderWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  liveChipText: {
+    ...typography.caption,
+  },
+  cheerBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    paddingHorizontal: SCREEN_MARGIN,
+    paddingVertical: spacing.sm,
+    borderBottomWidth: 1,
+  },
+  cheerTitle: {
+    ...typography.label,
   },
 });

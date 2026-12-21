@@ -120,6 +120,9 @@ function refreshNutritionWidgetInBackground(userId: string): void {
   void import('@/features/widgets/widgetBridge')
     .then((mod) => mod.syncNutritionWidget(userId))
     .catch(() => undefined);
+  void import('@/features/social/socialService')
+    .then((mod) => mod.publishDailySummaryProjection(userId))
+    .catch(() => undefined);
 }
 
 function foodItemToRow(

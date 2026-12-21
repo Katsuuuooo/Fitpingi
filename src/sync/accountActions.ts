@@ -138,6 +138,11 @@ export async function logout(options?: LogoutOptions): Promise<LogoutResult> {
   await invalidateAndDrainActiveSync();
   await wipeAllUserTablesAndSyncState();
   clearUserStateOnLogout();
+  if (activeUserId) {
+    void import('@/features/social/socialService')
+      .then((mod) => mod.stopLiveWorkoutProjection(activeUserId))
+      .catch(() => undefined);
+  }
   void import('@/features/widgets/liveWorkoutBridge')
     .then((mod) => mod.endActiveWorkoutLiveSurface())
     .catch(() => undefined);
@@ -180,6 +185,11 @@ export async function resetTrackingData(
   await invalidateAndDrainActiveSync();
   await wipeTrackingTablesAndSyncState();
   clearTrackingUserStateOnReset();
+  if (userId) {
+    void import('@/features/social/socialService')
+      .then((mod) => mod.stopLiveWorkoutProjection(userId))
+      .catch(() => undefined);
+  }
   void import('@/features/widgets/liveWorkoutBridge')
     .then((mod) => mod.endActiveWorkoutLiveSurface())
     .catch(() => undefined);

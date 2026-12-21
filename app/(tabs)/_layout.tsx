@@ -1,5 +1,11 @@
 import { Tabs } from 'expo-router';
-import { Calendar, Dumbbell, Settings, Utensils } from 'lucide-react-native';
+import {
+  Calendar,
+  Dumbbell,
+  Settings,
+  Users,
+  Utensils,
+} from 'lucide-react-native';
 import React from 'react';
 import { StyleSheet } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -76,6 +82,16 @@ export default function TabsLayout() {
           tabBarLabel: 'Ernährung',
           tabBarIcon: ({ color, size }) => (
             <Utensils size={size} strokeWidth={1.75} color={color} />
+          ),
+        }}
+      />
+      <Tabs.Screen
+        name="social"
+        options={{
+          title: 'Freunde',
+          tabBarLabel: 'Freunde',
+          tabBarIcon: ({ color, size }) => (
+            <Users size={size} strokeWidth={1.75} color={color} />
           ),
         }}
       />

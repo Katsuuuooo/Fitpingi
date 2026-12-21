@@ -132,6 +132,19 @@ function generateId(): string {
 
 let liveWorkoutDebounceTimer: ReturnType<typeof setTimeout> | null = null;
 
+function initLiveShareDefaultIfOptedIn(sessionId: string): void {
+  void import('@/storage/mmkv')
+    .then((mmkv) => {
+      const privacy = mmkv.getSocialPrivacyJson();
+      if (privacy.shareLiveWorkoutDefault && privacy.handle) {
+        mmkv.setActiveLiveShareSessionId(sessionId);
+      } else {
+        mmkv.setActiveLiveShareSessionId(null);
+      }
+    })
+    .catch(() => undefined);
+}
+
 function refreshLiveWorkoutInBackground(userId: string): void {
   if (liveWorkoutDebounceTimer !== null) {
     clearTimeout(liveWorkoutDebounceTimer);
@@ -139,6 +152,9 @@ function refreshLiveWorkoutInBackground(userId: string): void {
   }
   void import('@/features/widgets/liveWorkoutBridge')
     .then((mod) => mod.syncActiveWorkoutLiveSurfaceForUser(userId))
+    .catch(() => undefined);
+  void import('@/features/social/socialService')
+    .then((mod) => mod.syncLiveWorkoutProjectionForUser(userId))
     .catch(() => undefined);
 }
 
@@ -152,13 +168,49 @@ function refreshLiveWorkoutDebounced(userId: string): void {
   }, 300);
 }
 
-function endLiveWorkoutInBackground(): void {
+function endLiveWorkoutInBackground(userId: string): void {
   if (liveWorkoutDebounceTimer !== null) {
     clearTimeout(liveWorkoutDebounceTimer);
     liveWorkoutDebounceTimer = null;
   }
   void import('@/features/widgets/liveWorkoutBridge')
     .then((mod) => mod.endActiveWorkoutLiveSurface())
+    .catch(() => undefined);
+  void import('@/features/social/socialService')
+    .then((mod) => mod.stopLiveWorkoutProjection(userId))
+    .catch(() => undefined);
+}
+
+function publishCompletedWorkoutSocialInBackground(
+  userId: string,
+  sessionId: string,
+): void {
+  void Promise.all([
+    getSessionSummary(userId, sessionId),
+    import('@/features/social/socialService'),
+  ])
+    .then(async ([summary, social]) => {
+      if (!summary) return;
+      await social.publishDailySummaryProjection(userId, summary.logicalDate);
+      const vol = String(Math.round(summary.totalVolumeKg * 10) / 10).replace(
+        '.',
+        ',',
+      );
+      await social.publishActivityEventProjection(userId, {
+        logicalDate: summary.logicalDate,
+        eventType: 'workout_completed',
+        title: `${summary.title} abgeschlossen`,
+        subtitle: `${summary.exerciseCount} Übungen · ${vol} kg Volumen`,
+      });
+      if (summary.totalPrCount > 0) {
+        await social.publishActivityEventProjection(userId, {
+          logicalDate: summary.logicalDate,
+          eventType: 'pr_achieved',
+          title: `${summary.totalPrCount} neue persönliche Bestleistung(en)`,
+          subtitle: summary.title,
+        });
+      }
+    })
     .catch(() => undefined);
 }
 
@@ -821,6 +873,7 @@ export async function startFreeSession(
 
   userStateStorage.set(MMKV_KEYS.userState.activeSessionId, id);
   triggerBackgroundSync(userId);
+  initLiveShareDefaultIfOptedIn(id);
   refreshLiveWorkoutInBackground(userId);
   refreshTrainingWidgetInBackground(userId);
   return id;
@@ -1018,6 +1071,7 @@ export async function startSessionFromTemplate(
   void import('@/features/reminders/reminderService')
     .then((mod) => mod.syncPreworkoutReminders(userId))
     .catch(() => undefined);
+  initLiveShareDefaultIfOptedIn(sessionId);
   refreshLiveWorkoutInBackground(userId);
   refreshTrainingWidgetInBackground(userId);
   return sessionId;
@@ -2407,8 +2461,9 @@ export async function completeSession(
   void import('@/features/reminders/reminderService')
     .then((mod) => mod.syncPreworkoutReminders(userId))
     .catch(() => undefined);
-  endLiveWorkoutInBackground();
+  endLiveWorkoutInBackground(userId);
   refreshTrainingWidgetInBackground(userId);
+  publishCompletedWorkoutSocialInBackground(userId, sessionId);
 }
 
 export async function discardSession(
@@ -2467,6 +2522,6 @@ export async function discardSession(
   void import('@/features/reminders/reminderService')
     .then((mod) => mod.syncPreworkoutReminders(userId))
     .catch(() => undefined);
-  endLiveWorkoutInBackground();
+  endLiveWorkoutInBackground(userId);
   refreshTrainingWidgetInBackground(userId);
 }

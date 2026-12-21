@@ -412,3 +412,74 @@ export function setPreworkoutNotificationIdsJson(ids: readonly string[]): void {
     JSON.stringify(ids),
   );
 }
+
+export interface StoredSocialPrivacySettings {
+  handle: string | null;
+  displayName: string | null;
+  inviteCode: string | null;
+  shareLiveWorkoutDefault: boolean;
+  shareMacrosEnabled: boolean;
+  shareActivityEnabled: boolean;
+}
+
+export const DEFAULT_SOCIAL_PRIVACY: StoredSocialPrivacySettings = {
+  handle: null,
+  displayName: null,
+  inviteCode: null,
+  shareLiveWorkoutDefault: false,
+  shareMacrosEnabled: false,
+  shareActivityEnabled: false,
+};
+
+export function getSocialPrivacyJson(): StoredSocialPrivacySettings {
+  const parsed = readJsonOrFallback<unknown>(
+    MMKV_KEYS.userState.socialPrivacyJson,
+    DEFAULT_SOCIAL_PRIVACY,
+  );
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return { ...DEFAULT_SOCIAL_PRIVACY };
+  }
+  const obj = parsed as Partial<StoredSocialPrivacySettings>;
+  return {
+    handle: typeof obj.handle === 'string' ? obj.handle : null,
+    displayName: typeof obj.displayName === 'string' ? obj.displayName : null,
+    inviteCode: typeof obj.inviteCode === 'string' ? obj.inviteCode : null,
+    shareLiveWorkoutDefault: Boolean(obj.shareLiveWorkoutDefault),
+    shareMacrosEnabled: Boolean(obj.shareMacrosEnabled),
+    shareActivityEnabled: Boolean(obj.shareActivityEnabled),
+  };
+}
+
+export function setSocialPrivacyJson(
+  settings: StoredSocialPrivacySettings,
+): void {
+  userStateStorage.set(
+    MMKV_KEYS.userState.socialPrivacyJson,
+    JSON.stringify({
+      handle: settings.handle,
+      displayName: settings.displayName,
+      inviteCode: settings.inviteCode,
+      shareLiveWorkoutDefault: Boolean(settings.shareLiveWorkoutDefault),
+      shareMacrosEnabled: Boolean(settings.shareMacrosEnabled),
+      shareActivityEnabled: Boolean(settings.shareActivityEnabled),
+    }),
+  );
+}
+
+export function getActiveLiveShareSessionId(): string | null {
+  return (
+    userStateStorage.getString(MMKV_KEYS.userState.activeLiveShareSessionId) ??
+    null
+  );
+}
+
+export function setActiveLiveShareSessionId(sessionId: string | null): void {
+  if (sessionId) {
+    userStateStorage.set(
+      MMKV_KEYS.userState.activeLiveShareSessionId,
+      sessionId,
+    );
+  } else {
+    userStateStorage.remove(MMKV_KEYS.userState.activeLiveShareSessionId);
+  }
+}
