@@ -3,20 +3,24 @@ import { useFocusEffect, useRouter } from 'expo-router';
 import {
   AlertTriangle,
   ArrowLeftRight,
+  Bell,
   Calendar,
   CalendarClock,
   CalendarDays,
+  Check,
   CheckCircle2,
   ChevronRight,
   Clock,
   Dumbbell,
   FastForward,
+  Flame,
   Moon,
   Pencil,
   Play,
   RotateCcw,
   SkipForward,
   Target,
+  Utensils,
 } from 'lucide-react-native';
 import React, { useCallback, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
@@ -41,6 +45,8 @@ import {
   type ResolvedScheduleDay,
   type ScheduledDayStatus,
 } from '@/domain/planner/scheduler';
+import type { SupplementReminder } from '@/domain/reminders/reminders';
+import type { TrainingStreakTodayStatus } from '@/domain/streaks/streaks';
 import { useAuth } from '@/features/auth/AuthProvider';
 import {
   applySpontaneousRestDay,
@@ -51,6 +57,15 @@ import {
   type ActivePlanData,
 } from '@/features/planner/planRepo';
 import { getProfile, type ProfileRecord } from '@/features/profile/profileRepo';
+import {
+  getSupplementTakenToday,
+  listSupplementReminders,
+  toggleSupplementTakenToday,
+} from '@/features/reminders/reminderService';
+import {
+  getStreakSnapshot,
+  type StreakSnapshot,
+} from '@/features/streaks/streakRepo';
 import {
   getActiveSession,
   startFreeSession,
@@ -117,6 +132,24 @@ function isRestLikeStatus(status: ScheduledDayStatus): boolean {
   );
 }
 
+function getTrainingStreakBadgeLabel(
+  status: TrainingStreakTodayStatus,
+): string {
+  switch (status) {
+    case 'rest_protected':
+      return 'Rest Day geschützt';
+    case 'completed':
+      return 'Heute erledigt';
+    case 'open':
+      return 'Heute offen';
+    case 'broken':
+      return 'Unterbrochen';
+    case 'inactive':
+    default:
+      return 'Inaktiv';
+  }
+}
+
 export default function TodayScreen() {
   const { tokens } = useTheme();
   const { userId, pendingOutboxCount, refreshPendingOutboxCount } = useAuth();
@@ -138,6 +171,13 @@ export default function TodayScreen() {
   const [undoBanner, setUndoBanner] = useState<ActiveAutoShiftBanner | null>(
     null,
   );
+  const [streakSnapshot, setStreakSnapshot] = useState<StreakSnapshot | null>(
+    null,
+  );
+  const [enabledSupplements, setEnabledSupplements] = useState<
+    SupplementReminder[]
+  >([]);
+  const [suppTakenMap, setSuppTakenMap] = useState<Record<string, boolean>>({});
   const [viewMode, setViewMode] = useState<PlanViewMode>('calendar');
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -189,10 +229,13 @@ export default function TodayScreen() {
     async (options?: { checkAutoShift?: boolean }) => {
       const todayIso = getCurrentLogicalDate();
       setLogicalDate(todayIso);
+      setEnabledSupplements(listSupplementReminders().filter((r) => r.enabled));
+      setSuppTakenMap(getSupplementTakenToday(todayIso));
       void refreshPendingOutboxCount(userId);
       if (!userId) {
         setProfile(null);
         setActiveSession(null);
+        setStreakSnapshot(null);
         applyResolvedPlan(null, todayIso);
         return;
       }
@@ -205,13 +248,15 @@ export default function TodayScreen() {
         }
       }
 
-      const [record, session, loadedPlan] = await Promise.all([
+      const [record, session, loadedPlan, streak] = await Promise.all([
         getProfile(userId),
         getActiveSession(userId),
         getActivePlanContext(userId, todayIso),
+        getStreakSnapshot(userId, todayIso).catch(() => null),
       ]);
       setProfile(record);
       setActiveSession(session);
+      setStreakSnapshot(streak);
       applyResolvedPlan(loadedPlan, todayIso);
     },
     [applyResolvedPlan, refreshPendingOutboxCount, userId],
@@ -226,6 +271,10 @@ export default function TodayScreen() {
           if (active) {
             setLogicalDate(todayIso);
             setActionError(null);
+            setEnabledSupplements(
+              listSupplementReminders().filter((r) => r.enabled),
+            );
+            setSuppTakenMap(getSupplementTakenToday(todayIso));
           }
           void refreshPendingOutboxCount(userId);
           if (!userId) {
@@ -236,14 +285,16 @@ export default function TodayScreen() {
           } catch {
             // Keep loading even if auto-shift check fails transiently.
           }
-          const [record, session, loadedPlan] = await Promise.all([
+          const [record, session, loadedPlan, streak] = await Promise.all([
             getProfile(userId),
             getActiveSession(userId),
             getActivePlanContext(userId, todayIso),
+            getStreakSnapshot(userId, todayIso).catch(() => null),
           ]);
           if (active) {
             setProfile(record);
             setActiveSession(session);
+            setStreakSnapshot(streak);
             applyResolvedPlan(loadedPlan, todayIso);
           }
         } catch {
@@ -255,6 +306,14 @@ export default function TodayScreen() {
         active = false;
       };
     }, [applyResolvedPlan, refreshPendingOutboxCount, userId]),
+  );
+
+  const handleToggleSupplementToday = useCallback(
+    (supplementId: string) => {
+      const next = toggleSupplementTakenToday(supplementId, logicalDate);
+      setSuppTakenMap((prev) => ({ ...prev, [supplementId]: next }));
+    },
+    [logicalDate],
   );
 
   const handleStartPlannedWorkout = useCallback(async () => {
@@ -865,6 +924,320 @@ export default function TodayScreen() {
           </View>
         </HairlineCard>
 
+        {streakSnapshot ? (
+          <HairlineCard>
+            <View style={styles.streaksGrid}>
+              {(() => {
+                const t = streakSnapshot.training;
+                const badge =
+                  t.todayStatus === 'rest_protected' ||
+                  t.todayStatus === 'completed'
+                    ? {
+                        bg: tokens.semantic.success.subtleBg,
+                        border: tokens.semantic.success.border,
+                        fg: tokens.semantic.success.fg,
+                      }
+                    : t.todayStatus === 'open'
+                      ? {
+                          bg: tokens.accent.accentSubtleBg,
+                          border: tokens.accent.accentBorder,
+                          fg: tokens.accent.accentText,
+                        }
+                      : t.todayStatus === 'broken'
+                        ? {
+                            bg: tokens.semantic.warning.subtleBg,
+                            border: tokens.semantic.warning.border,
+                            fg: tokens.semantic.warning.fg,
+                          }
+                        : {
+                            bg: tokens.inset,
+                            border: tokens.hairlineStrong,
+                            fg: tokens.ink,
+                          };
+                return (
+                  <View
+                    style={[
+                      styles.streakCell,
+                      {
+                        backgroundColor: tokens.inset,
+                        borderColor: tokens.hairline,
+                      },
+                    ]}
+                  >
+                    <View style={styles.streakHeader}>
+                      <Flame
+                        size={16}
+                        strokeWidth={1.75}
+                        color={tokens.accent.accentText}
+                      />
+                      <Text
+                        style={[
+                          styles.streakTitle,
+                          { color: tokens.ink },
+                        ]}
+                      >
+                        Training
+                      </Text>
+                    </View>
+                    <View style={styles.metricBlock}>
+                      <Text
+                        style={[
+                          styles.metricValue,
+                          { color: tokens.inkBlack },
+                        ]}
+                      >
+                        {t.currentStreakDays}
+                      </Text>
+                      <Text
+                        style={[
+                          styles.metricLabel,
+                          { color: tokens.inkSecondary },
+                        ]}
+                      >
+                        {t.currentStreakDays === 1 ? 'Tag' : 'Tage'}
+                      </Text>
+                    </View>
+                    <Text
+                      style={[
+                        styles.monoRowSub,
+                        { color: tokens.inkSecondary },
+                      ]}
+                    >
+                      Best: {t.longestStreakDays}
+                    </Text>
+                    <View
+                      style={[
+                        styles.statusBadge,
+                        {
+                          alignSelf: 'flex-start',
+                          backgroundColor: badge.bg,
+                          borderColor: badge.border,
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={[styles.statusBadgeText, { color: badge.fg }]}
+                      >
+                        {getTrainingStreakBadgeLabel(t.todayStatus)}
+                      </Text>
+                    </View>
+                  </View>
+                );
+              })()}
+
+              {(() => {
+                const n = streakSnapshot.nutrition;
+                const badge = n.todayLogged
+                  ? {
+                      bg: tokens.semantic.success.subtleBg,
+                      border: tokens.semantic.success.border,
+                      fg: tokens.semantic.success.fg,
+                      label: 'Heute geloggt',
+                    }
+                  : n.currentStreakDays > 0
+                    ? {
+                        bg: tokens.accent.accentSubtleBg,
+                        border: tokens.accent.accentBorder,
+                        fg: tokens.accent.accentText,
+                        label: 'Heute offen',
+                      }
+                    : {
+                        bg: tokens.inset,
+                        border: tokens.hairlineStrong,
+                        fg: tokens.ink,
+                        label: 'Noch offen',
+                      };
+                return (
+                  <View
+                    style={[
+                      styles.streakCell,
+                      {
+                        backgroundColor: tokens.inset,
+                        borderColor: tokens.hairline,
+                      },
+                    ]}
+                  >
+                    <View style={styles.streakHeader}>
+                      <Utensils
+                        size={16}
+                        strokeWidth={1.75}
+                        color={tokens.accent.accentText}
+                      />
+                      <Text
+                        style={[
+                          styles.streakTitle,
+                          { color: tokens.ink },
+                        ]}
+                      >
+                        Ernährung
+                      </Text>
+                    </View>
+                    <View style={styles.metricBlock}>
+                      <Text
+                        style={[
+                          styles.metricValue,
+                          { color: tokens.inkBlack },
+                        ]}
+                      >
+                        {n.currentStreakDays}
+                      </Text>
+                      <Text
+                        style={[
+                          styles.metricLabel,
+                          { color: tokens.inkSecondary },
+                        ]}
+                      >
+                        {n.currentStreakDays === 1 ? 'Tag' : 'Tage'}
+                      </Text>
+                    </View>
+                    <Text
+                      style={[
+                        styles.monoRowSub,
+                        { color: tokens.inkSecondary },
+                      ]}
+                    >
+                      Best: {n.longestStreakDays}
+                    </Text>
+                    <View
+                      style={[
+                        styles.statusBadge,
+                        {
+                          alignSelf: 'flex-start',
+                          backgroundColor: badge.bg,
+                          borderColor: badge.border,
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={[styles.statusBadgeText, { color: badge.fg }]}
+                      >
+                        {badge.label}
+                      </Text>
+                    </View>
+                  </View>
+                );
+              })()}
+            </View>
+          </HairlineCard>
+        ) : null}
+
+        {enabledSupplements.length > 0 ? (
+          <HairlineCard>
+            <View style={styles.suppCardBody}>
+              <View style={styles.planHeaderRow}>
+                <View style={styles.cardTitleRow}>
+                  <Bell
+                    size={18}
+                    strokeWidth={1.75}
+                    color={tokens.accent.accentText}
+                  />
+                  <Text style={[styles.cardTitle, { color: tokens.ink }]}>
+                    Supplements heute
+                  </Text>
+                </View>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Erinnerungen verwalten"
+                  onPress={() => router.push('/reminders')}
+                  style={({ pressed }) => [
+                    styles.editChip,
+                    {
+                      borderColor: tokens.hairlineStrong,
+                      backgroundColor: tokens.inset,
+                      opacity: pressed ? 0.8 : 1,
+                    },
+                  ]}
+                >
+                  <Text style={[styles.editChipText, { color: tokens.ink }]}>
+                    Verwalten
+                  </Text>
+                </Pressable>
+              </View>
+
+              <View style={styles.rowsList}>
+                {enabledSupplements.map((supp) => {
+                  const taken = Boolean(suppTakenMap[supp.id]);
+                  return (
+                    <View
+                      key={supp.id}
+                      style={[
+                        styles.scheduleRow,
+                        {
+                          backgroundColor: tokens.inset,
+                          borderColor: tokens.hairline,
+                        },
+                      ]}
+                    >
+                      <View style={styles.flexOne}>
+                        <Text
+                          style={[
+                            styles.scheduleName,
+                            { color: tokens.inkBlack },
+                          ]}
+                          numberOfLines={1}
+                        >
+                          {supp.name}
+                        </Text>
+                        <Text
+                          style={[
+                            styles.monoRowSub,
+                            { color: tokens.inkSecondary },
+                          ]}
+                        >
+                          {supp.timeLocal} Uhr
+                          {supp.dosage ? ` · ${supp.dosage}` : ''}
+                        </Text>
+                      </View>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={
+                          taken
+                            ? `${supp.name} als nicht genommen markieren`
+                            : `${supp.name} als genommen markieren`
+                        }
+                        accessibilityState={{ selected: taken }}
+                        onPress={() => handleToggleSupplementToday(supp.id)}
+                        style={({ pressed }) => [
+                          styles.suppCheckChip,
+                          {
+                            backgroundColor: taken
+                              ? tokens.semantic.success.subtleBg
+                              : tokens.card,
+                            borderColor: taken
+                              ? tokens.semantic.success.border
+                              : tokens.hairlineStrong,
+                            opacity: pressed ? 0.8 : 1,
+                          },
+                        ]}
+                      >
+                        <Check
+                          size={14}
+                          strokeWidth={2}
+                          color={
+                            taken ? tokens.semantic.success.fg : tokens.ink
+                          }
+                        />
+                        <Text
+                          style={[
+                            styles.editChipText,
+                            {
+                              color: taken
+                                ? tokens.semantic.success.fg
+                                : tokens.ink,
+                            },
+                          ]}
+                        >
+                          {taken ? 'Erledigt' : 'Genommen'}
+                        </Text>
+                      </Pressable>
+                    </View>
+                  );
+                })}
+              </View>
+            </View>
+          </HairlineCard>
+        ) : null}
+
         {planData ? (
           <HairlineCard>
             <View style={styles.scheduleSection}>
@@ -1440,5 +1813,36 @@ const styles = StyleSheet.create({
   },
   sheetOptionTitle: {
     ...typography.titleSm,
+  },
+  streaksGrid: {
+    flexDirection: 'row',
+    gap: spacing.xs,
+  },
+  streakCell: {
+    flex: 1,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: radii.md,
+    padding: spacing.sm,
+    gap: 4,
+  },
+  streakHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  streakTitle: {
+    ...typography.label,
+  },
+  suppCardBody: {
+    gap: spacing.sm,
+  },
+  suppCheckChip: {
+    minHeight: MIN_TOUCH_TARGET,
+    paddingHorizontal: spacing.sm,
+    borderRadius: radii.md,
+    borderWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
   },
 });

@@ -11,6 +11,7 @@ import {
 } from '@expo-google-fonts/geist-mono';
 import { BottomSheetModalProvider } from '@gorhom/bottom-sheet';
 import { useFonts } from 'expo-font';
+import * as Notifications from 'expo-notifications';
 import { Stack, useRouter, useSegments } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import React, { useCallback, useEffect, useState } from 'react';
@@ -23,7 +24,10 @@ import { ActionButton, StatusBanner } from '@/components/ui';
 import { initializeDatabase } from '@/db/client';
 import { seedExercisesIfNeeded } from '@/db/seed/seedExercises';
 import { AuthProvider, useAuth } from '@/features/auth/AuthProvider';
-import { configureRestNotifications } from '@/features/workouts/restTimerService';
+import {
+  configureReminderNotifications,
+  handleNotificationResponse,
+} from '@/features/reminders/reminderService';
 import { initAuthStorage } from '@/storage/mmkv';
 import { spacing } from '@/theme/tokens';
 import { ThemeProvider, useTheme } from '@/theme/ThemeProvider';
@@ -180,6 +184,13 @@ function RootNavigator() {
           headerBackTitle: 'Zurück',
         }}
       />
+      <Stack.Screen
+        name="reminders/index"
+        options={{
+          title: 'Erinnerungen',
+          headerBackTitle: 'Zurück',
+        }}
+      />
     </Stack>
   );
 }
@@ -210,7 +221,7 @@ export default function RootLayout() {
           initializeDatabase().then(() => seedExercisesIfNeeded()),
           initAuthStorage(),
         ]);
-        void configureRestNotifications();
+        void configureReminderNotifications();
         if (!cancelled) {
           setInfraReady(true);
         }
@@ -231,6 +242,33 @@ export default function RootLayout() {
       cancelled = true;
     };
   }, [initAttempt]);
+
+  useEffect(() => {
+    if (!infraReady) {
+      return;
+    }
+
+    void Notifications.getLastNotificationResponseAsync()
+      .then((res) => {
+        if (res) {
+          handleNotificationResponse(res);
+        }
+      })
+      .catch(() => undefined);
+
+    let sub: Notifications.EventSubscription | null = null;
+    try {
+      sub = Notifications.addNotificationResponseReceivedListener((res) => {
+        handleNotificationResponse(res);
+      });
+    } catch {
+      // Unsupported runtime (e.g. web).
+    }
+
+    return () => {
+      sub?.remove();
+    };
+  }, [infraReady]);
 
   const handleRetry = useCallback(() => {
     setInitAttempt((prev) => prev + 1);

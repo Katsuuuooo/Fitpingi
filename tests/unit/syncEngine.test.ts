@@ -234,6 +234,8 @@ vi.mock('@/storage/mmkv', () => ({
     mocks.userStateStorage.clearAll();
     mocks.authSessionStorage.clearAll();
   },
+  getSupplementRemindersJson: () => [],
+  getPreworkoutNotificationIdsJson: () => [],
 }));
 
 vi.mock('@/sync/supabaseClient', () => ({

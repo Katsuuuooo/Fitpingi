@@ -30,6 +30,12 @@ import {
 import { enqueueOutboxItem, nextMonotonicUpdatedAt } from '@/sync/outbox';
 import { triggerBackgroundSync } from '@/sync/syncEngine';
 
+function reschedulePreworkoutInBackground(userId: string): void {
+  void import('@/features/reminders/reminderService')
+    .then((mod) => mod.syncPreworkoutReminders(userId))
+    .catch(() => undefined);
+}
+
 export interface ActivePlanSummary {
   id: string;
   name: string;
@@ -492,6 +498,7 @@ export async function savePlanRevision(
   });
 
   triggerBackgroundSync(userId);
+  reschedulePreworkoutInBackground(userId);
   return { trainingPlanId, revisionId, revisionNumber };
 }
 
@@ -565,6 +572,7 @@ export async function syncAutoShiftIfNeeded(
   });
 
   triggerBackgroundSync(userId);
+  reschedulePreworkoutInBackground(userId);
   return { ...pending, shiftBatchId };
 }
 
@@ -675,6 +683,7 @@ export async function undoAutoShift(
   });
 
   triggerBackgroundSync(userId);
+  reschedulePreworkoutInBackground(userId);
   return {
     revertedCount: rowsToRevert.length,
     missedDates: undoPlan.missedDatesToMark,
@@ -750,6 +759,7 @@ export async function applySpontaneousRestDay(
   });
 
   triggerBackgroundSync(userId);
+  reschedulePreworkoutInBackground(userId);
   return overrideId;
 }
 
@@ -832,6 +842,7 @@ export async function pullForwardOnRestDay(
   });
 
   triggerBackgroundSync(userId);
+  reschedulePreworkoutInBackground(userId);
   return overrideId;
 }
 
@@ -917,5 +928,6 @@ export async function createOneOffSwapOverride(
   });
 
   triggerBackgroundSync(userId);
+  reschedulePreworkoutInBackground(userId);
   return overrideId;
 }

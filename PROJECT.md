@@ -1,16 +1,16 @@
 # Project: Fitpingi
 
-> **Projektkontext:** Rein private, unveröffentlichte Personal-App (React Native + Expo + TypeScript, iOS & Android) für Training, dynamischen Trainingsplan und einfache Ernährung gemäß `/home/antigravity/upload/2ff41e94-3d31-4af5-9e02-cfceab58ee2f/plan-final.md`. Strikte `/plan`-Gate-Steuerung: **Schritt A** (Option 1 „Schweizer Monochrom-Studio“, `hueAngle = 215°`) und **Schritt B** (Fundament) abgeschlossen & genehmigt; **C.1** (`8cb7258`), **C.2** (`4c20b7c`) & **C.3** (`31c234c`) gepusht; **Schritt C.4** lokal auf `feat/phase1-c4-nutrition-export-settings` abgeschlossen & verifiziert (**Phase-1-MVP komplett, noch kein `git push` für C.4**).
+> **Projektkontext:** Rein private, unveröffentlichte Personal-App (React Native + Expo + TypeScript, iOS & Android) für Training, dynamischen Trainingsplan und einfache Ernährung gemäß `/home/antigravity/upload/2ff41e94-3d31-4af5-9e02-cfceab58ee2f/plan-final.md`. **Phase-1-MVP** (Schritt A + B + C.1–C.4 + `eas.json`) ist in `main` gemerged und gepusht (`origin/main` @ `4135819`). **Phase 2.1** (Intelligente Streaks, Basis-Sharing, Supplement- & dynamische Preworkout-Erinnerungen) ist lokal auf `feat/phase2-1-streaks-sharing-reminders` umgesetzt & verifiziert (**noch kein Commit / `git push`**; **Stopp vor Phase 2.2**).
 
 ## Architecture
-- **Offline-First Local Core:** `expo-sqlite` (`enableFTS: true`, `WAL`, `foreign_keys = ON`) mit `drizzle-orm` (SQLite) als primäre 0-ms-Lese-/Schreibquelle; isolierte MMKV-v4-Instanzen (`fitpingi.app-prefs` für `hueAngle`/`themePreference`, `fitpingi.user-state` für `activeUserId`/`aiConsentGranted`/`aiConsentTimestampMs`/`activeSessionId`/`activeTimerNotificationId`, `fitpingi.auth-session` mit explizitem `encryptionType: 'AES-256'` und `<= 32` UTF-8-Bytes-Schlüssel in `expo-secure-store`).
+- **Offline-First Local Core:** `expo-sqlite` (`enableFTS: true`, `WAL`, `foreign_keys = ON`) mit `drizzle-orm` (SQLite) als primäre 0-ms-Lese-/Schreibquelle; isolierte MMKV-v4-Instanzen (`fitpingi.app-prefs` für `hueAngle`/`themePreference`, `fitpingi.user-state` für `activeUserId`/`aiConsentGranted`/`aiConsentTimestampMs`/`activeSessionId`/`activeTimerNotificationId` sowie lokale Phase-2.1-Reminder-Keys, `fitpingi.auth-session` mit explizitem `encryptionType: 'AES-256'` und `<= 32` UTF-8-Bytes-Schlüssel in `expo-secure-store`).
 - **Non-Blocking Cloud Sync:** 14 synchronisierte Nutzertabellen in striktem azyklischem 6-Rang-FK-DAG (`0..5`), client-generierte UUIDs, clientseitiger `updated_at` (Last-Write-Wins), serverseitiges `server_synced_at` (Pull-Cursor ohne Clock-Skew-Lücken), `deleted_at` (Tombstones) und lokale `sync_outbox` (mit `2.500 ms` Debounce während aktiver Workout-Eingaben).
 - **Backend & KI:** Supabase Auth (E-Mail + Passwort, einmaliger Online-Login, dauerhaft offline nutzbar), PostgreSQL mit strikter RLS (`(select auth.uid()) = user_id`), zwei `SECURITY DEFINER`-RPCs (`reset_user_tracking_data`, `delete_user_account` ohne `service_role` im Client), sowie geschützte Deno-Edge-Function `parse-food` (`verify_jwt = true`, Rate-Limit via `ai_daily_usage`/`consume_ai_daily_quota`, `gemini-3.5-flash-lite` Interactions API mit **`store: false`**, `response_format` JSON-Schema, keine Legacy-Sampling-Parameter).
 - **Reine Domain-Logik:** Sämtliche zeitkritische, mathematische und Planungslogik liegt framework-frei unter `src/domain/` und ist ohne Simulator vollständig in Node (`vitest`) unit-testbar.
 - **Einheitliche Tagesgrenze:** App-weites `computeLogicalDate(epochMs)` mit `04:00 Uhr` Lokalzeit über reine lokale Kalenderarithmetik (immun gegen 23h/25h-Sommerzeitwechsel).
 
 ## Feature Inventory
-Every feature from `plan-final.md` is assigned a gated milestone (`Schritt B`, `C.1`, `C.2`, `C.3`, `C.4`).
+Every feature from `plan-final.md` is assigned a gated milestone (`Schritt B`, `C.1`, `C.2`, `C.3`, `C.4`, `Phase 2.1`, `Phase 2.2`).
 
 | # | Feature | Description | Milestone | Source |
 |---|---------|-------------|-----------|--------|
@@ -33,46 +33,53 @@ Every feature from `plan-final.md` is assigned a gated milestone (`Schritt B`, `
 | 17 | Barcode-Pipeline (Open Food Facts v2) | `CameraView`, lokal zuerst -> OFF v2 (`User-Agent`, `kJ->kcal`), Schutz verifizierter manueller Einträge, Fallback Edit-Sheet | C.4 | `plan-final.md` §4 |
 | 18 | KI-Freitext (`gemini-3.5-flash-lite`, `store: false`) | Einmalige widerrufbare KI-Einwilligung, Edge Function (`parse-food`), JSON-Bestätigungs-Sheet (`unverified_estimate`), Snapshot in `nutrition_entries` + opt-in Katalogspeicherung | C.4 | `plan-final.md` §Architektur, §Qualität, §4 |
 | 19 | Settings, Export (JSON/CSV-ZIP) & Reset/Delete | `hueAngle`-Slider/Presets/Reset, JSON + 5-CSV `.zip`, `reset_user_tracking_data` & `delete_user_account` (`SECURITY DEFINER`) inkl. komplettem lokalen Wipe | C.4 | `plan-final.md` §Qualität |
+| 20 | Intelligente Streaks & Basis-Sharing | `computeTrainingStreak` (reguläre Rest Days geschützt, `auto_shift`/`missed`/`skipped`/`manual_shift` brechen), `computeNutritionStreak`, `WorkoutShareCard` (`ViewShot` PNG + `expo-sharing` + Text-Fallback) | Phase 2.1 | `plan-final.md` §Phase 2 |
+| 21 | Supplement- & Dynamische Preworkout-Erinnerungen | Tägliche lokale Notifications inkl. OS-Action *„Genommen“*, dynamisches Rescheduling via Plan- & Session-Hooks, Hydration explizit verschoben (bis Wasser-Tracking) | Phase 2.1 | `plan-final.md` §Phase 2 |
+| 22 | Native Live Activity, Ongoing Notification & Widgets | iOS Live Activity / Dynamic Island, Android Ongoing Notification, WidgetKit / Jetpack Glance + App Groups / SharedPreferences Bridge | Phase 2.2 | `plan-final.md` §Phase 2 (offen) |
 
 ## Milestones
 | # | Name | Scope | Dependencies | Status |
 |---|------|-------|--------------|--------|
 | 0 | Schritt A: Design-Auswahl | Auswahl Design-Stil & Start-`hueAngle` aus `VoltAgent/awesome-design-md` | none | DONE (Option 1 + `215°`) |
 | 1 | Schritt B: Fundament | `.gitignore`, `DESIGN.md`, `SCHEMA.md`, `PLAN.md`, `PROJECT.md` (strictly NO app code) | Milestone 0 | DONE |
-| 2 | Schritt C.1: Auth, Profil & Ziele | Scaffolding, Schema/Migrations/RLS/Sync, Auth/Offline, Profil & Makro-Logik + Unit Tests | Milestone 1 + User Gate Approval | DONE (committed & gepusht: `8cb7258`) |
-| 3 | Schritt C.2: Übungskatalog & Workout-Logging | ExerciseDB v1 + FTS5, Templates, Resumable Session, `L\|R` Split-Blöcke, PRs, Rest-Timer + Unit Tests | Milestone 2 + User Confirmation | DONE (committed & gepusht: `4c20b7c`) |
-| 4 | Schritt C.3: Dynamischer Trainingsplan | Plan-Revisionen, Scheduler, Auto-Shift, 1-Tap-Undo, Rest-Day 2-Tap-Dialog + Unit Tests | Milestone 3 + User Confirmation | DONE (committed & gepusht: `31c234c`) |
-| 5 | Schritt C.4: Ernährung, Export & Settings | DE-Seed (253) + FTS5, OFF Barcode, Gemini `parse-food` Edge Function, JSON/CSV-ZIP Export, Reset/Delete + Unit Tests | Milestone 4 + User Confirmation | DONE (lokal auf `feat/phase1-c4-nutrition-export-settings`, verifiziert: 14/14 Testdateien, 118/118 Tests, tsc/lint/eslint/drizzle/expo-doctor OK; wartet auf Push-Freigabe) |
+| 2 | Schritt C.1: Auth, Profil & Ziele | Scaffolding, Schema/Migrations/RLS/Sync, Auth/Offline, Profil & Makro-Logik + Unit Tests | Milestone 1 + User Gate Approval | DONE (in `main` @ `4135819`) |
+| 3 | Schritt C.2: Übungskatalog & Workout-Logging | ExerciseDB v1 + FTS5, Templates, Resumable Session, `L\|R` Split-Blöcke, PRs, Rest-Timer + Unit Tests | Milestone 2 + User Confirmation | DONE (in `main` @ `4135819`) |
+| 4 | Schritt C.3: Dynamischer Trainingsplan | Plan-Revisionen, Scheduler, Auto-Shift, 1-Tap-Undo, Rest-Day 2-Tap-Dialog + Unit Tests | Milestone 3 + User Confirmation | DONE (in `main` @ `4135819`) |
+| 5 | Schritt C.4: Ernährung, Export & Settings | DE-Seed (253) + FTS5, OFF Barcode, Gemini `parse-food` Edge Function, JSON/CSV-ZIP Export, Reset/Delete + Unit Tests | Milestone 4 + User Confirmation | DONE (in `main` @ `4135819`) |
+| 6 | Phase 2.1: Streaks, Basis-Sharing & Erinnerungen | `streaks.ts`, `reminders.ts`, `streakRepo.ts`, `reminderService.ts`, `WorkoutShareCard`, `reminders/index.tsx`, Today-/Summary-/Settings-Integration + Unit Tests | Milestone 5 + User Confirmation | DONE (lokal auf `feat/phase2-1-streaks-sharing-reminders`, verifiziert: 16/16 Testdateien, 138/138 Tests, tsc/lint/eslint/drizzle/expo-doctor/iOS-Bundle OK; kein Push) |
+| 7 | Phase 2.2: Live Activity & Homescreen-Widgets | iOS Live Activity/Dynamic Island, Android Ongoing Notification, WidgetKit/Glance + Native Storage Bridge | Milestone 6 + User Confirmation | PENDING |
 
 ## Interface Contracts
 - **Domain ↔ Repositories (`src/domain/*` ↔ `src/features/*/repo.ts`):** Pure TypeScript DTOs/functions in `src/domain/` with zero Expo/RN runtime imports; repositories execute SQLite writes + `sync_outbox` enqueue atomically inside `db.withTransactionAsync()`.
 - **Sync Outbox (`src/sync/outbox.ts`):** Immediate flush (`available_at_ms = now`) for structural edits; `2500 ms` coalescing debounce (`uq_sync_outbox_pending`) for rapid `workout_sets` edits; topological push/pull across Ranks `0..5` (within same table/rank, sort tombstones/inactive rows before active rows).
 - **Exercise Provider (`src/providers/exercise/types.ts`):** `ExerciseCatalogProvider` maps ExerciseDB v1 into canonical `MuscleGroup15[]` + German translations (`exercises_fts` dual-folded).
 - **Food & AI Channels (`src/providers/{nutrition,ai}/`):** `openFoodFactsClient` reads OFF v2 with mandatory `User-Agent` and respects `verified` manual entries; `geminiFoodParserClient` requires `aiConsentGranted === true` and calls Supabase `parse-food` Edge Function (never holding `GEMINI_API_KEY` on client).
-- **Account Lifecycle (`src/sync/accountActions.ts`):** `logout()` checks pending outbox -> cancels scheduled timer notifications -> wipes `fitpingi.user-state`, `fitpingi.auth-session`, `sync_outbox`/`sync_cursors`, and all 14 SQLite user tables (`Rank 5 -> 0`); `resetTrackingData()` calls `reset_user_tracking_data()` RPC -> cancels timer notification -> wipes 13 SQLite tracking tables + `sync_outbox`/`sync_cursors` + 4 non-identity `user-state` keys (preserving `activeUserId` & `profiles`) -> re-seeds staple foods; `deleteAccount()` calls `delete_user_account()` RPC -> `signOut({ scope: 'local' })` -> wipes all 14 SQLite user tables, `sync_outbox`/`sync_cursors`, and all 3 MMKV stores.
+- **Reminder Scheduling (`src/features/reminders/reminderService.ts`):** `planRepo.ts` and `workoutRepo.ts` trigger `syncPreworkoutReminders(userId)` via lazy dynamic `import()` to prevent circular imports; `cancelAllScheduledAppNotifications()` in `accountActions.ts` cancels timer, supplement, and preworkout notifications across `logout()`, `resetTrackingData()`, and `deleteAccount()`.
+- **Account Lifecycle (`src/sync/accountActions.ts`):** `logout()` checks pending outbox -> cancels all scheduled app notifications -> wipes `fitpingi.user-state`, `fitpingi.auth-session`, `sync_outbox`/`sync_cursors`, and all 14 SQLite user tables (`Rank 5 -> 0`); `resetTrackingData()` calls `reset_user_tracking_data()` RPC -> cancels all scheduled app notifications -> wipes 13 SQLite tracking tables + `sync_outbox`/`sync_cursors` + tracking `user-state` keys (preserving `activeUserId` & `profiles`) -> re-seeds staple foods; `deleteAccount()` calls `delete_user_account()` RPC -> `signOut({ scope: 'local' })` -> wipes all 14 SQLite user tables, `sync_outbox`/`sync_cursors`, and all 3 MMKV stores.
 
 ## Code Layout
 ```text
 Fitpingi/
 ├── .gitignore                  # Includes .agents/ (teamwork metadata excluded from git)
 ├── .env.example                # EXPO_PUBLIC_SUPABASE_URL & EXPO_PUBLIC_SUPABASE_ANON_KEY (Publishable Key nutzt denselben Slot)
+├── eas.json                    # EAS Build profiles (inkl. preview-simulator für iOS)
 ├── DESIGN.md                   # Schritt B visual & RN system tokens
 ├── SCHEMA.md                   # Schritt B SQLite/Drizzle + Supabase + conceptual Phase 3 schema
 ├── PLAN.md                     # Schritt B gated implementation & test plan (DE)
 ├── PROJECT.md                  # Living project architecture, feature inventory & milestone tracker
-├── app/                        # Expo Router screens (thin wrappers)
+├── app/                        # Expo Router screens (inkl. reminders/index.tsx)
 ├── assets/                     # Normalized ExerciseDB v1 JSON, DE translations, DE food seed, sounds
 ├── src/
 │   ├── theme/                  # tokens.ts, hueEngine.ts, typography.ts, ThemeProvider.tsx
-│   ├── storage/                # MMKV v4 isolated instances & key contracts
+│   ├── storage/                # MMKV v4 isolated instances & key contracts (inkl. Reminder-Keys)
 │   ├── db/                     # Drizzle SQLite client, schema, FTS5 custom migrations, seeds
 │   ├── sync/                   # Supabase client, outbox, LWW sync engine, account actions
-│   ├── domain/                 # Pure TS logic (logicalDate, calorieMacros, prAndVolume, priorMatching, couplingState, scheduler, exportSerializer)
+│   ├── domain/                 # Pure TS logic (+ streaks.ts, reminders.ts)
 │   ├── providers/              # ExerciseCatalogProvider, OpenFoodFactsClient, GeminiFoodParserClient
-│   ├── components/ui/          # HairlineCard, SegmentedSwitch, SplitSetRow, CouplerButton, StickyRestTimer, BottomSheetShell, Badges
-│   └── features/               # auth, profile, workouts, planner, nutrition, settings
+│   ├── components/ui/          # HairlineCard, SegmentedSwitch, SplitSetRow, CouplerButton, StickyRestTimer, BottomSheetShell, Badges, WorkoutShareCard
+│   └── features/               # auth, profile, workouts, planner, nutrition, settings, streaks, reminders
 ├── supabase/
-│   ├── migrations/             # 0001_mvp_core_schema.sql (RLS), 0002_rpc_reset_delete.sql
+│   ├── migrations/             # 0001_mvp_core_schema.sql (RLS), 0002_rpc_reset_delete.sql, 0003_ai_daily_usage.sql
 │   └── functions/parse-food/   # Deno Edge Function (JWT + rate limit + Gemini 3.5 Flash-Lite store:false)
-└── tests/unit/                 # Vitest pure unit tests for domain & parsers
+└── tests/unit/                 # 16 Vitest pure unit test suites (138 tests)
 ```

@@ -276,3 +276,139 @@ export function revokeAiConsent(): void {
   userStateStorage.set(MMKV_KEYS.userState.aiConsentGranted, false);
   userStateStorage.remove(MMKV_KEYS.userState.aiConsentTimestampMs);
 }
+
+export interface StoredSupplementReminder {
+  id: string;
+  name: string;
+  dosage: string | null;
+  timeLocal: string;
+  enabled: boolean;
+  notificationId: string | null;
+}
+
+export interface StoredPreworkoutReminderConfig {
+  enabled: boolean;
+  leadMinutes: number;
+}
+
+export type StoredSupplementTakenByDate = Record<string, string[]>;
+
+export const DEFAULT_PREWORKOUT_CONFIG: StoredPreworkoutReminderConfig = {
+  enabled: false,
+  leadMinutes: 30,
+};
+
+function readJsonOrFallback<T>(key: string, fallback: T): T {
+  const raw = userStateStorage.getString(key);
+  if (!raw) {
+    return fallback;
+  }
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+export function getSupplementRemindersJson(): StoredSupplementReminder[] {
+  const parsed = readJsonOrFallback<unknown>(
+    MMKV_KEYS.userState.supplementRemindersJson,
+    [],
+  );
+  if (!Array.isArray(parsed)) {
+    return [];
+  }
+  return parsed.filter(
+    (item): item is StoredSupplementReminder =>
+      typeof item === 'object' &&
+      item !== null &&
+      typeof (item as StoredSupplementReminder).id === 'string' &&
+      typeof (item as StoredSupplementReminder).name === 'string' &&
+      typeof (item as StoredSupplementReminder).timeLocal === 'string' &&
+      typeof (item as StoredSupplementReminder).enabled === 'boolean',
+  );
+}
+
+export function setSupplementRemindersJson(
+  reminders: readonly StoredSupplementReminder[],
+): void {
+  userStateStorage.set(
+    MMKV_KEYS.userState.supplementRemindersJson,
+    JSON.stringify(reminders),
+  );
+}
+
+export function getSupplementTakenByDateJson(): StoredSupplementTakenByDate {
+  const parsed = readJsonOrFallback<unknown>(
+    MMKV_KEYS.userState.supplementTakenByDateJson,
+    {},
+  );
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return {};
+  }
+  const out: StoredSupplementTakenByDate = {};
+  for (const [dateKey, ids] of Object.entries(parsed)) {
+    if (Array.isArray(ids)) {
+      out[dateKey] = ids.filter((v): v is string => typeof v === 'string');
+    }
+  }
+  return out;
+}
+
+export function setSupplementTakenByDateJson(
+  map: StoredSupplementTakenByDate,
+): void {
+  userStateStorage.set(
+    MMKV_KEYS.userState.supplementTakenByDateJson,
+    JSON.stringify(map),
+  );
+}
+
+export function getPreworkoutReminderConfigJson(): StoredPreworkoutReminderConfig {
+  const parsed = readJsonOrFallback<unknown>(
+    MMKV_KEYS.userState.preworkoutReminderConfigJson,
+    DEFAULT_PREWORKOUT_CONFIG,
+  );
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return { ...DEFAULT_PREWORKOUT_CONFIG };
+  }
+  const obj = parsed as Partial<StoredPreworkoutReminderConfig>;
+  const lead =
+    typeof obj.leadMinutes === 'number' && Number.isFinite(obj.leadMinutes)
+      ? Math.max(5, Math.min(180, Math.round(obj.leadMinutes)))
+      : DEFAULT_PREWORKOUT_CONFIG.leadMinutes;
+  return {
+    enabled: Boolean(obj.enabled),
+    leadMinutes: lead,
+  };
+}
+
+export function setPreworkoutReminderConfigJson(
+  config: StoredPreworkoutReminderConfig,
+): void {
+  userStateStorage.set(
+    MMKV_KEYS.userState.preworkoutReminderConfigJson,
+    JSON.stringify({
+      enabled: Boolean(config.enabled),
+      leadMinutes: Math.max(5, Math.min(180, Math.round(config.leadMinutes))),
+    }),
+  );
+}
+
+export function getPreworkoutNotificationIdsJson(): string[] {
+  const parsed = readJsonOrFallback<unknown>(
+    MMKV_KEYS.userState.preworkoutNotificationIdsJson,
+    [],
+  );
+  if (!Array.isArray(parsed)) {
+    return [];
+  }
+  return parsed.filter((v): v is string => typeof v === 'string');
+}
+
+export function setPreworkoutNotificationIdsJson(ids: readonly string[]): void {
+  userStateStorage.set(
+    MMKV_KEYS.userState.preworkoutNotificationIdsJson,
+    JSON.stringify(ids),
+  );
+}

@@ -1,6 +1,7 @@
 import { useFocusEffect, useRouter } from 'expo-router';
 import {
   AlertTriangle,
+  Bell,
   Check,
   CheckCircle2,
   ChevronRight,
@@ -379,6 +380,36 @@ export default function SettingsScreen() {
               </Text>
               <Text style={[styles.navSubtitle, { color: tokens.inkSecondary }]}>
                 Körperdaten, Kalorien & Makroziele
+              </Text>
+            </View>
+          </View>
+          <ChevronRight size={18} strokeWidth={1.75} color={tokens.inkSecondary} />
+        </Pressable>
+
+        <View
+          style={{
+            height: StyleSheet.hairlineWidth,
+            backgroundColor: tokens.hairline,
+          }}
+        />
+
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Erinnerungen öffnen"
+          onPress={() => router.push('/reminders')}
+          style={({ pressed }) => [
+            styles.navRow,
+            { opacity: pressed ? 0.85 : 1 },
+          ]}
+        >
+          <View style={styles.navLeft}>
+            <Bell size={18} strokeWidth={1.75} color={tokens.accent.accentText} />
+            <View style={styles.navTextWrap}>
+              <Text style={[styles.navTitle, { color: tokens.ink }]}>
+                Erinnerungen
+              </Text>
+              <Text style={[styles.navSubtitle, { color: tokens.inkSecondary }]}>
+                Supplements & dynamisches Preworkout
               </Text>
             </View>
           </View>

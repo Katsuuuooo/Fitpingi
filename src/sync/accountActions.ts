@@ -5,6 +5,8 @@ import {
   clearAllStoresOnDelete,
   clearTrackingUserStateOnReset,
   clearUserStateOnLogout,
+  getPreworkoutNotificationIdsJson,
+  getSupplementRemindersJson,
   MMKV_KEYS,
   userStateStorage,
 } from '../storage/mmkv';
@@ -38,17 +40,31 @@ const TRACKING_TABLES_IN_SQL = TRACKING_TABLES_RANK_DESC.map(
   (t) => `'${t}'`,
 ).join(', ');
 
-async function cancelActiveTimerNotification(): Promise<void> {
-  const notificationId = userStateStorage.getString(
+async function cancelAllScheduledAppNotifications(): Promise<void> {
+  const ids = new Set<string>();
+  const timerId = userStateStorage.getString(
     MMKV_KEYS.userState.activeTimerNotificationId,
   );
-  if (!notificationId) {
-    return;
+  if (timerId) {
+    ids.add(timerId);
   }
-  try {
-    await Notifications.cancelScheduledNotificationAsync(notificationId);
-  } catch {
-    // Best-effort cancellation (notification may already have fired or platform unavailable).
+  for (const supp of getSupplementRemindersJson()) {
+    if (supp.notificationId) {
+      ids.add(supp.notificationId);
+    }
+  }
+  for (const pwId of getPreworkoutNotificationIdsJson()) {
+    if (pwId) {
+      ids.add(pwId);
+    }
+  }
+
+  for (const notificationId of ids) {
+    try {
+      await Notifications.cancelScheduledNotificationAsync(notificationId);
+    } catch {
+      // Best-effort cancellation (notification may already have fired or platform unavailable).
+    }
   }
 }
 
@@ -101,7 +117,7 @@ export async function logout(options?: LogoutOptions): Promise<LogoutResult> {
   }
 
   await invalidateAndDrainActiveSync();
-  await cancelActiveTimerNotification();
+  await cancelAllScheduledAppNotifications();
 
   const supabase = getSupabaseClientOrNull();
   if (supabase) {
@@ -154,7 +170,7 @@ export async function resetTrackingData(
     }
   }
 
-  await cancelActiveTimerNotification();
+  await cancelAllScheduledAppNotifications();
   await invalidateAndDrainActiveSync();
   await wipeTrackingTablesAndSyncState();
   clearTrackingUserStateOnReset();
@@ -185,7 +201,7 @@ export async function deleteAccount(): Promise<void> {
     // Session cleanup proceeds via MMKV wipe below.
   }
 
-  await cancelActiveTimerNotification();
+  await cancelAllScheduledAppNotifications();
   await invalidateAndDrainActiveSync();
   await wipeAllUserTablesAndSyncState();
   clearAllStoresOnDelete();

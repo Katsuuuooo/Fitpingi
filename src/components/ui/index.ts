@@ -51,3 +51,7 @@ export {
   StickyRestTimer,
   type StickyRestTimerProps,
 } from './StickyRestTimer';
+export {
+  WorkoutShareCard,
+  type WorkoutShareCardProps,
+} from './WorkoutShareCard';

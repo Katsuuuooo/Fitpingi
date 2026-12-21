@@ -25,12 +25,17 @@ export async function configureRestNotifications(): Promise<void> {
   notificationsConfigured = true;
 
   Notifications.setNotificationHandler({
-    handleNotification: async () => ({
-      shouldShowBanner: false,
-      shouldShowList: false,
-      shouldPlaySound: false,
-      shouldSetBadge: false,
-    }),
+    handleNotification: async (notification) => {
+      const kind = notification.request.content.data?.kind;
+      const isReminder =
+        kind === 'supplement_reminder' || kind === 'preworkout_reminder';
+      return {
+        shouldShowBanner: isReminder,
+        shouldShowList: isReminder,
+        shouldPlaySound: isReminder,
+        shouldSetBadge: false,
+      };
+    },
   });
 
   if (Platform.OS === 'android') {
@@ -122,6 +127,9 @@ export async function scheduleRestTimerNotification(
         title,
         body,
         sound: 'default',
+        data: {
+          kind: 'rest_timer',
+        },
       },
       trigger: {
         type: Notifications.SchedulableTriggerInputTypes.DATE,

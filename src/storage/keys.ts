@@ -23,11 +23,15 @@ export const MMKV_KEYS = {
     aiConsentTimestampMs: 'aiConsentTimestampMs',
     activeSessionId: 'activeSessionId',
     activeTimerNotificationId: 'activeTimerNotificationId',
+    supplementRemindersJson: 'supplementRemindersJson',
+    supplementTakenByDateJson: 'supplementTakenByDateJson',
+    preworkoutReminderConfigJson: 'preworkoutReminderConfigJson',
+    preworkoutNotificationIdsJson: 'preworkoutNotificationIdsJson',
   },
 } as const;
 
 /**
- * The 4 non-identity user-state keys removed by `resetTrackingData()`,
+ * Non-identity user-state keys removed by `resetTrackingData()`,
  * deliberately preserving `activeUserId`.
  */
 export const TRACKING_USER_STATE_KEYS = [
@@ -35,6 +39,10 @@ export const TRACKING_USER_STATE_KEYS = [
   MMKV_KEYS.userState.aiConsentTimestampMs,
   MMKV_KEYS.userState.activeSessionId,
   MMKV_KEYS.userState.activeTimerNotificationId,
+  MMKV_KEYS.userState.supplementRemindersJson,
+  MMKV_KEYS.userState.supplementTakenByDateJson,
+  MMKV_KEYS.userState.preworkoutReminderConfigJson,
+  MMKV_KEYS.userState.preworkoutNotificationIdsJson,
 ] as const;
 
 export function isThemePreference(value: unknown): value is ThemePreference {

@@ -975,6 +975,9 @@ export async function startSessionFromTemplate(
 
   userStateStorage.set(MMKV_KEYS.userState.activeSessionId, sessionId);
   triggerBackgroundSync(userId);
+  void import('@/features/reminders/reminderService')
+    .then((mod) => mod.syncPreworkoutReminders(userId))
+    .catch(() => undefined);
   return sessionId;
 }
 
@@ -2347,6 +2350,9 @@ export async function completeSession(
 
   userStateStorage.remove(MMKV_KEYS.userState.activeSessionId);
   triggerBackgroundSync(userId);
+  void import('@/features/reminders/reminderService')
+    .then((mod) => mod.syncPreworkoutReminders(userId))
+    .catch(() => undefined);
 }
 
 export async function discardSession(
@@ -2402,4 +2408,7 @@ export async function discardSession(
 
   userStateStorage.remove(MMKV_KEYS.userState.activeSessionId);
   triggerBackgroundSync(userId);
+  void import('@/features/reminders/reminderService')
+    .then((mod) => mod.syncPreworkoutReminders(userId))
+    .catch(() => undefined);
 }

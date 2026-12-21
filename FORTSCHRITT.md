@@ -1,8 +1,8 @@
 # Fitpingi — Projektfortschritt & Wiederaufnahme-Stand
 
-> **Status:** **Phase-1-MVP vollständig umgesetzt & verifiziert (C.1–C.4) — wartet auf Commit/Push-Freigabe für C.4** (`2026-12-20`)  
-> **Arbeits-Branch:** `feat/phase1-c4-nutrition-export-settings` (lokal, **kein `git push`** für C.4 ausgeführt; C.1 @ `8cb7258`, C.2 @ `4c20b7c` & C.3 @ `31c234c` liegen auf `origin`)  
-> **Scope:** Strikte Einhaltung von Phase 1 (keine Phase-3-Social-Tabellen, keine Remote-Push-Kampagnen, keine Widgets/Supersets/Cardio/i18n/E2E).
+> **Status:** **Phase-1-MVP in `origin/main` (`4135819`) · Phase 2.1 lokal abgeschlossen & verifiziert — Stopp vor Phase 2.2** (`2026-12-21`)  
+> **Arbeits-Branch:** `feat/phase2-1-streaks-sharing-reminders` (abgezweigt von `main` @ `4135819`, lokal, **kein Commit / `git push`** für Phase 2.1)  
+> **Scope:** Phase 2.1 umgesetzt (Intelligente Streaks, Basis-Sharing, Supplement- & dynamische Preworkout-Erinnerungen). **Kein** Phase-2.2-Native-Bridge-Code, keine Phase-3-Social-Tabellen, keine Remote-Push-Kampagnen, keine Fake-Wasser-UI (Hydration explizit verschoben).
 
 ---
 
@@ -10,72 +10,61 @@
 
 | Schritt | Inhalt | Status |
 |---|---|---|
-| **Schritt A** | Design-Auswahl: Option 1 „Schweizer Monochrom-Studio“ (`v0` + `Cal.com` Segment-Switches), `hueAngle = 215°` (Kobaltblau) | **DONE** (genehmigt) |
+| **Schritt A** | Design-Auswahl: Option 1 „Schweizer Monochrom-Studio“ (`v0` + `Cal.com`), `hueAngle = 215°` (Kobaltblau) | **DONE** (genehmigt) |
 | **Schritt B** | Fundament: `.gitignore`, `DESIGN.md`, `SCHEMA.md`, `PLAN.md`, `PROJECT.md` | **DONE** (genehmigt) |
-| **Schritt C.1** | Scaffolding, MMKV v4, Theme-Engine, SQLite/Drizzle/FTS5, Supabase-RLS/RPCs, Outbox/Sync, Auth & Profil/Makros | **DONE (committed & gepusht: `8cb7258`)** |
-| **Schritt C.2** | Übungskatalog (1.500 ExerciseDB v1 + DE + FTS5), Templates, Workout-Logger, `L \| R`-Split-Blöcke, PRs, Pausentimer | **DONE (committed & gepusht: `4c20b7c`)** |
-| **Schritt C.3** | Dynamischer Trainingsplan, Revisionen, Scheduler, Auto-Shift, 1-Tap-Undo, Rest-Day-Vorziehen, Einmal-Tausch | **DONE (committed & gepusht: `31c234c`)** |
-| **Schritt C.4** | Ernährungstagebuch, DE-Seed (253), Open Food Facts v2, Gemini `parse-food`, JSON/5-CSV-ZIP-Export, Hue-Slider & Reset/Delete-UI | **DONE (lokal verifiziert — wartet auf Push-Freigabe)** |
+| **Schritt C.1–C.4** | Vollständiger Phase-1-MVP (Auth, Profil/Makros, Workouts/`L \| R`, Planer, Ernährung/OFF/KI, Export/Reset/Delete) + `eas.json` | **DONE (`origin/main` @ `4135819`)** |
+| **Phase 2.1** | Intelligente Streaks, Basis-Sharing (`ViewShot` PNG + Text-Fallback), Supplement- & dynamische Preworkout-Erinnerungen | **DONE (lokal verifiziert — wartet auf Commit/Push-Freigabe)** |
+| **Phase 2.2** | iOS Live Activity / Dynamic Island, Android Ongoing Notification, Homescreen-Widgets (WidgetKit / Glance) + native Storage Bridge | **OFFEN (Hard Stop nach Phase 2.1)** |
 
 ---
 
-## 2. Gelieferte C.4-Module (auf Basis von C.3 `31c234c`)
+## 2. Gelieferte Phase-2.1-Module (auf Basis von `main` `4135819`)
 
-### Pakete, Config & MMKV
-- `expo-sharing` (SDK 58 + Config-Plugin) und `jszip` (`3.10.2`) installiert.
-- `tsconfig.json`: `"exclude": ["supabase/functions"]` für Deno Edge Functions ergänzt.
-- `src/storage/mmkv.ts`: `getAiConsent()`, `grantAiConsent()`, `revokeAiConsent()`.
-
-### Deutscher Basis-Lebensmittelseed & UUIDv5
-- `assets/data/foods-de-seed.json`: **253** kuratierte unverpackte deutsche Grundnahrungsmittel mit realistischen `100g/100ml`-Werten, Portionsgrößen sowie Umlauten/`ß` für Dual-Folded-FTS5.
-- `src/domain/nutrition/uuidv5.ts`: Reines RFC-4122-UUIDv5 (SHA-1, ohne Node-/Expo-Imports) + `foodSeedUuid(userId, seedKey)`.
-- `src/db/seed/seedFoodsCore.ts` & `src/db/seed/seedFoods.ts`: Idempotentes `INSERT OR IGNORE` (historischer LWW-Timestamp `1_700_000_000_000`, ohne initiale Outbox-Verschmutzung; bewahrt `last_used_at` & Tombstones bei Neuinstallation).
+### Pakete, MMKV & Account-Cleanup
+- `react-native-view-shot` installiert (`package.json`, `package-lock.json`).
+- `src/storage/keys.ts` & `src/storage/mmkv.ts`: 4 lokale `userState`-Keys (`supplementRemindersJson`, `supplementTakenByDateJson`, `preworkoutReminderConfigJson`, `preworkoutNotificationIdsJson`) inkl. typisierter Getter/Setter und Aufnahme in `TRACKING_USER_STATE_KEYS`.
+- `src/sync/accountActions.ts`: `cancelAllScheduledAppNotifications()` bricht Timer-, Supplement- und Preworkout-Benachrichtigungen bei `logout()`, `resetTrackingData()` und `deleteAccount()` ab.
 
 ### Reine Domain-Logik (`src/domain/`)
-- `nutrition/nutritionMath.ts`: Skalierung `g`/`ml`/`serving`, Tages-Aggregation, `resolveLoggedAtForLogicalDate` (`00:00–03:59` auf nächsten Kalendertag), DE-Formatierung.
-- `nutrition/openFoodFactsParser.ts`: Barcode-Normalisierung (erhält führende Nullen), `energy-kcal_100g` → `energy-kj_100g / 4.184` → `energy_100g`-Fallback, `incomplete`-Erkennung, Schutz von `manual + verified`.
-- `nutrition/aiParseValidator.ts`: Strenge `{ items }` Validierung (1..20 Posten) & `derivePer100FromAiItem`.
-- `export/exportSerializer.ts`: Vollständiges JSON-Envelope (`schema_version: 1`, nur `deleted_at IS NULL` inkl. Kind-Arrays), RFC-4180-Escaping & alle 5 exakten `SCHEMA.md` §7 CSV-Header (`profile.csv`, `workouts.csv`, `workout_sets.csv`, `plan_overrides.csv`, `nutrition.csv`).
+- `src/domain/streaks/streaks.ts`: `computeTrainingStreak` (reguläre geplante Rest Days geschützt; 0-Workout-Plan = `0`; `auto_shift`, `missed`, `skipped`, `manual_shift` brechen strikt; offenes Heute erhält Gestern; Plan-Revisionen bleiben konsistent; Fallback ohne Plan), `computeNutritionStreak`, `formatWorkoutShareText`.
+- `src/domain/reminders/reminders.ts`: `parseLocalTimeHHMM`, `normalizeLeadMinutes`, `computePreworkoutReminderSchedule` (nur `workout_planned`, überspringt Rest Days / `auto_shift` / `manual_rest` / `skipped` / `in_progress` / `completed` / vergangene Trigger, beachtet `swap` & `pull_forward` sowie `04:00`-Tagesgrenze), `isSupplementTakenForDate`, `toggleSupplementTakenForDate`, `pruneOldTakenDates`.
 
-### Backend, Provider, Services & Auth
-- `supabase/migrations/0003_ai_daily_usage.sql`: Server-only `ai_daily_usage` (0 Prompt-Text) + atomare `SECURITY DEFINER`-RPC `consume_ai_daily_quota(p_daily_limit DEFAULT 30)`.
-- `supabase/config.toml` (`verify_jwt = true`) & `supabase/functions/parse-food/index.ts` (Deno, `supabase.auth.getUser()`, `gemini-3.5-flash-lite` Interactions API mit **`store: false`**, `response_format` JSON-Schema, `steps`-Extraktion, `zod`-Validierung, ohne Legacy-Felder / Sampling-Parameter / `service_role`).
-- `src/providers/nutrition/openFoodFactsClient.ts` (`User-Agent: Fitpingi/1.0 (private-personal-app)`, 10 s Timeout) & `src/providers/ai/geminiFoodParserClient.ts` (Einwilligungs-Gate, Fehler-Mapping).
-- `src/features/nutrition/nutritionRepo.ts`: FTS5-Suche, „Zuletzt geloggt“, Barcode-Lookup, atomare `food_items` + `nutrition_entries`-Outbox-Writes, AI-Snapshot-Persistenz (`food_item_id = NULL` standardmäßig, opt-in Katalogspeicherung), Edit & Tombstone-Delete.
-- `src/features/settings/exportService.ts`: JSON & 5-CSV-`.zip` (`JSZip` `uint8array` → `expo-file-system` `File` → `expo-sharing`).
-- `src/features/auth/AuthProvider.tsx`: `DEFAULT_SYNC_HOOKS` (`seedExercisesIfNeeded` vor Pull, `seedFoodsForUser` nach Pull), Offline-Seed-Fallback sowie `resetTrackingData()` & `deleteAccount()`.
+### Services, Repos & Scheduling-Hooks
+- `src/features/streaks/streakRepo.ts`: `getStreakSnapshot(userId, logicalToday)` auf Basis von SQLite (`workout_sessions`, `nutrition_entries`) und aktivem `planRepo`-Kontext.
+- `src/features/workouts/restTimerService.ts`: Vordergrund-Banner/Sound für `supplement_reminder` und `preworkout_reminder` aktiviert; `rest_timer` im Vordergrund weiter unterdrückt und per `data.kind` markiert.
+- `src/features/reminders/reminderService.ts`: Android-Channel `fitpingi-reminders`, Notification-Action-Category `supplement_reminder` (ohne `:`/`-`) mit Action `mark_taken` (*„Genommen“*, `opensAppToForeground: true`), Supplement-CRUD (`DAILY`), Preworkout-Config & `syncPreworkoutReminders` (`DATE` + `preworkoutSyncSeq`-Race-Guard).
+- `src/features/planner/planRepo.ts` (`savePlanRevision`, `syncAutoShiftIfNeeded`, `undoAutoShift`, `applySpontaneousRestDay`, `pullForwardOnRestDay`, `createOneOffSwapOverride`) & `src/features/workouts/workoutRepo.ts` (`startSessionFromTemplate`, `completeSession`, `discardSession`): Lazy `import('@/features/reminders/reminderService')` zur zyklusfreien Preworkout-Resynchronisation.
 
-### UI & Navigation (`app/`)
-- `app/_layout.tsx`: Routen `nutrition/search`, `nutrition/scanner`, `nutrition/ai-parse` registriert.
-- `app/(tabs)/nutrition.tsx`: `04:00`-Tagesnavigation, Makro-Summary-Karte, Schnellaktionen, ungeboxte `Threads`-Liste (`hairlineWidth`, Icon+Text-Badges), Edit-/Delete-`BottomSheetShell`.
-- `app/nutrition/search.tsx`: 0-ms-FTS5-Suche, „Zuletzt geloggt & Basis“, Mengen-Sheet (`100 g/ml` ↔ `Portion`, Nachloggen), `+ Eigenes`-Sheet (`manual`/`verified`).
-- `app/nutrition/scanner.tsx`: `CameraView` + `useCameraPermissions`, manueller Barcode-Fallback (führende Nullen), SQLite zuerst → OFF v2 → vorausgefülltes manuelles Fallback-Sheet.
-- `app/nutrition/ai-parse.tsx`: Widerrufbarer Einwilligungsdialog (`store: false`), Freitext-Eingabe (max. 500 Zeichen), editierbare `1..N` `KI-Schätzung`-Karten mit opt-in *„Auch in meinen Lebensmitteln speichern“*.
-- `app/(tabs)/settings.tsx`: `GestureDetector`-Hue-Slider (ohne Verläufe) + `-5°`/`+5°` Steppers + 6 Presets + Reset `215°`, KI-Datenschutz-Widerruf, JSON- & 5-CSV-`.zip`-Export sowie getrennte bestätigte Aktionen für *Daten zurücksetzen* und *Account endgültig löschen*.
+### UI & Navigation (`app/`, `src/components/ui/`)
+- `src/components/ui/WorkoutShareCard.tsx` (+ Re-Export in `src/components/ui/index.ts`): Monochrom+Akzent-Card (`FITPINGI`, Datum, Dauer, Titel, 4-Metrik-Grid inkl. **Trainings-Streak** mit `Flame`, bis zu 5 Übungen + PR-Badges).
+- `app/workout/summary/[sessionId].tsx`: Lädt `getStreakSnapshot`, rendert `<ViewShot options={{ format: 'png', quality: 1, result: 'tmpfile' }}><WorkoutShareCard /></ViewShot>` und teilt via `expo-sharing` mit `Share.share`-Text-Fallback.
+- `app/_layout.tsx`: Route `reminders/index` registriert, `configureReminderNotifications()` beim Start, Foreground- & Cold-Start-Listener für `"Genommen"`-Action nach `infraReady`.
+- `app/reminders/index.tsx`: Preworkout-Schalter (`Aus`/`Ein`), Vorlaufzeit-Chips (`15`/`30`/`45`/`60 Min.`), Live-Vorschau (oder Link zu `/plan/editor`), Supplement-CRUD (`BottomSheetShell` + `BottomSheetTextInput`, Validierung, *„Genommen“*-Toggle, Pause/Aktiv, Löschen) sowie `StatusBanner` für explizit verschobene Trink-Erinnerungen.
+- `app/(tabs)/index.tsx`: **Streaks-Karte** (Training `Flame` + Ernährung `Utensils`, `monoHero`, Bestwert, Status-Badges inkl. *„Rest Day geschützt“*) und kompakte **Supplements heute**-Karte bei aktiven Supplements.
+- `app/(tabs)/settings.tsx`: Navigationszeile *„Erinnerungen“* (`Bell`) → `/reminders`.
 
-### Tests (`tests/unit/` — **14 Testdateien, 118 Unit-Tests**)
-- C.1–C.3-Suiten (unverändert grün): 11 Dateien, 102 Tests.
-- Neue C.4-Suiten: `openFoodFactsParser.test.ts` (7), `exportSerializer.test.ts` (3 — inkl. echtem `JSZip`-Roundtrip), `nutritionSeedAndMath.test.ts` (6 — inkl. 253-Seed-Validierung, UUIDv5, echtem `node:sqlite`-FTS5-Seed mit Erhalt von `last_used_at` & Tombstones + `Süßkartoffel`/`Suesskartoffel`/`Susskartoffel`, `Weißbrot`/`Weissbrot`, `Hähnchen`/`Haehnchen`).
+### Unit-Tests (`tests/unit/` — **16 Testdateien, 138 Unit-Tests**)
+- Neu: `tests/unit/streaks.test.ts` (12 Tests), `tests/unit/reminders.test.ts` (8 Tests).
+- Aktualisiert: `tests/unit/syncEngine.test.ts` (`getSupplementRemindersJson` & `getPreworkoutNotificationIdsJson` im `@/storage/mmkv`-Mock ergänzt).
 
 ---
 
-## 3. Verifizierte Prüfergebnisse (Final Stand C.4)
+## 3. Verifizierte Prüfergebnisse (Phase 2.1)
 
-- `npx tsc --noEmit` → **Exit 0** (0 Fehler)
-- `npx expo lint` → **Exit 0** (0 Fehler, 0 Warnungen auf `src/` & `app/`)
-- `npx eslint tests/unit/*.test.ts` → **Exit 0** (0 Fehler, 0 Warnungen)
-- `TZ=Europe/Berlin npx vitest run` → **Exit 0** (`14 passed (14)`, `118 passed (118)`, `2.82s`)
-- `TZ=UTC npx vitest run` → **Exit 0** (`14 passed (14)`, `118 passed (118)`, `2.16s`)
-- `npx drizzle-kit check` → **Exit 0** (`Everything's fine`)
-- `npx expo-doctor` → **Exit 0** (`20/20 checks passed. No issues detected!`)
+- `npx tsc --noEmit` → **Exit `0`** (0 Fehler)
+- `npx expo lint` → **Exit `0`** (0 Fehler, 0 Warnungen)
+- `npx eslint tests/unit/*.test.ts` → **Exit `0`** (0 Fehler, 0 Warnungen)
+- `TZ=Europe/Berlin npx vitest run` → **Exit `0`** (`16 passed (16)`, `138 passed (138)`, `2.51s`)
+- `TZ=UTC npx vitest run` → **Exit `0`** (`16 passed (16)`, `138 passed (138)`, `2.30s`)
+- `npx drizzle-kit check` → **Exit `0`** (`Everything's fine`)
+- `npx expo-doctor` → **Exit `0`** (`20/20 checks passed. No issues detected!`)
 - Anti-Slop-Grep (`app/`, `src/components/`) → **`CLEAN_UI_ANTI_SLOP`**
-- Edge-Function-Audit (`supabase/functions/parse-food/index.ts`) → **`CLEAN_EDGE_FUNCTION`**
+- Scope-Grep (`app/`, `src/`) → keine Secrets/Phase-3-Implementierung (nur Kommentar in `src/db/schema.ts:731`)
+- iOS-Metro-Bundle-Dry-Run (`npx expo export --platform ios`) → **Exit `0`** (`4617 modules`, `60` Assets, Hermes `10MB`, `/tmp/fitpingi-ios-export` bereinigt)
 
 ---
 
-## 4. Verbleibende Deployment- & Geräte-Aufgaben
+## 4. Offene Schritte (Phase 2.2 & Geräte-/Deployment-Tests)
 
-- **Nativer Dev-Build:** Runtime-Prüfung auf echten iOS-/Android-Geräten (`expo prebuild` / EAS / Xcode / Gradle): `L | R`-Split-Touch-Targets, `KeyboardStickyView`, Lockscreen-Pausentimer, `expo-audio`, `CameraView`-Scanner, `expo-sharing`-Sheet, `GestureDetector`-Hue-Slider.
-- **Supabase Deployment:** `supabase db push` (inkl. `0001`, `0002`, **`0003_ai_daily_usage.sql`**), Edge Function deployen (`supabase functions deploy parse-food`) und `GEMINI_API_KEY` (Paid Tier) ausschließlich als Supabase Edge Function Secret setzen.
-- **Deutsche Übungsanleitungen:** 72 Kernübungen exakt kuratiert; übrige ExerciseDB-v1-Übungen nutzen deterministische Phrasenübersetzung + EN-Suche (`instructionsDe` aktuell `[]` mit UI-Fallback auf `instructionsEn`).
-- **Nächster Schritt:** Nutzerfreigabe für Commit & Push von `feat/phase1-c4-nutrition-export-settings`.
+- **Entscheidung / nächstes Gate:** Commit & Push von `feat/phase2-1-streaks-sharing-reminders` sowie Freigabe für **Phase 2.2** (iOS Live Activity / Dynamic Island, Android Ongoing Notification, Homescreen-Widgets WidgetKit/Glance + App Groups / SharedPreferences Bridge).
+- **Geräte- & Deployment-Tests:** Nativen iOS-/Android-Dev-Build prüfen (insb. `ViewShot`-PNG-Export, Notification-Action *„Genommen“* bei geschlossener App, `DAILY`/`DATE`-Trigger, `CameraView`, `L | R`-Split, Lockscreen-Timer) sowie Supabase `0001`–`0003` + `parse-food` Edge Function + `GEMINI_API_KEY` (Paid Tier) deployen.

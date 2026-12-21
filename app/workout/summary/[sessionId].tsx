@@ -1,16 +1,20 @@
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
-import { Calendar, Clock, Trophy } from 'lucide-react-native';
-import React, { useCallback, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import * as Sharing from 'expo-sharing';
+import { Calendar, Clock, Share2, Trophy } from 'lucide-react-native';
+import React, { useCallback, useRef, useState } from 'react';
+import { ScrollView, Share, StyleSheet, Text, View } from 'react-native';
+import ViewShot, { type ViewShotRef } from 'react-native-view-shot';
 
 import {
   ActionButton,
-  HairlineCard,
   PrBadge,
   StatusBanner,
+  WorkoutShareCard,
 } from '@/components/ui';
+import { formatWorkoutShareText } from '@/domain/streaks/streaks';
 import { formatRestDuration } from '@/domain/workouts/prAndVolume';
 import { useAuth } from '@/features/auth/AuthProvider';
+import { getStreakSnapshot } from '@/features/streaks/streakRepo';
 import {
   getSessionSummary,
   type SessionSummaryDetail,
@@ -25,14 +29,65 @@ export default function WorkoutSummaryScreen() {
   const router = useRouter();
   const { sessionId } = useLocalSearchParams<{ sessionId: string }>();
 
+  const shareCardRef = useRef<ViewShotRef | null>(null);
   const [summary, setSummary] = useState<SessionSummaryDetail | null>(null);
+  const [trainingStreakDays, setTrainingStreakDays] = useState(0);
+  const [isSharing, setIsSharing] = useState(false);
+  const [shareError, setShareError] = useState<string | null>(null);
 
   useFocusEffect(
     useCallback(() => {
       if (!userId || !sessionId) return;
-      void getSessionSummary(userId, sessionId).then(setSummary);
+      let active = true;
+      void Promise.all([
+        getSessionSummary(userId, sessionId),
+        getStreakSnapshot(userId).catch(() => null),
+      ]).then(([loadedSummary, streak]) => {
+        if (!active) return;
+        setSummary(loadedSummary);
+        setTrainingStreakDays(streak?.training.currentStreakDays ?? 0);
+      });
+      return () => {
+        active = false;
+      };
     }, [sessionId, userId]),
   );
+
+  const handleShareWorkout = useCallback(async () => {
+    if (!summary) return;
+    setIsSharing(true);
+    setShareError(null);
+    const fallbackText = formatWorkoutShareText({
+      title: summary.title,
+      logicalDate: summary.logicalDate,
+      durationSec: summary.durationSec,
+      totalVolumeKg: summary.totalVolumeKg,
+      exerciseCount: summary.exerciseCount,
+      totalPrCount: summary.totalPrCount,
+      trainingStreakDays,
+    });
+
+    try {
+      const canShareFile = await Sharing.isAvailableAsync();
+      if (canShareFile && shareCardRef.current) {
+        const uri = await shareCardRef.current.capture();
+        await Sharing.shareAsync(uri, {
+          mimeType: 'image/png',
+          dialogTitle: 'Fitpingi Training teilen',
+        });
+        return;
+      }
+      await Share.share({ message: fallbackText });
+    } catch {
+      try {
+        await Share.share({ message: fallbackText });
+      } catch {
+        setShareError('Zusammenfassung konnte nicht geteilt werden.');
+      }
+    } finally {
+      setIsSharing(false);
+    }
+  }, [summary, trainingStreakDays]);
 
   if (!summary) {
     return (
@@ -74,34 +129,32 @@ export default function WorkoutSummaryScreen() {
         />
       ) : null}
 
-      <HairlineCard>
-        <View style={styles.statsGrid}>
-          <View style={styles.statCell}>
-            <Text style={[styles.statValue, { color: tokens.inkBlack }]}>
-              {String(summary.totalVolumeKg).replace('.', ',')}
-            </Text>
-            <Text style={[styles.caption, { color: tokens.inkMuted }]}>
-              Volumen (kg)
-            </Text>
-          </View>
-          <View style={styles.statCell}>
-            <Text style={[styles.statValue, { color: tokens.inkBlack }]}>
-              {summary.exerciseCount}
-            </Text>
-            <Text style={[styles.caption, { color: tokens.inkMuted }]}>
-              Übungen
-            </Text>
-          </View>
-          <View style={styles.statCell}>
-            <Text style={[styles.statValue, { color: tokens.accent.accentText }]}>
-              {summary.totalPrCount}
-            </Text>
-            <Text style={[styles.caption, { color: tokens.inkMuted }]}>
-              PRs
-            </Text>
-          </View>
-        </View>
-      </HairlineCard>
+      {shareError ? (
+        <StatusBanner
+          variant="error"
+          label="Teilen fehlgeschlagen"
+          description={shareError}
+        />
+      ) : null}
+
+      <ViewShot
+        ref={shareCardRef}
+        options={{ format: 'png', quality: 1, result: 'tmpfile' }}
+      >
+        <WorkoutShareCard
+          summary={summary}
+          trainingStreakDays={trainingStreakDays}
+        />
+      </ViewShot>
+
+      <ActionButton
+        variant="secondary"
+        icon={Share2}
+        label={isSharing ? 'Erstelle Grafik…' : 'Training teilen'}
+        loading={isSharing}
+        disabled={isSharing}
+        onPress={() => void handleShareWorkout()}
+      />
 
       <View
         style={[styles.exerciseList, { borderTopColor: tokens.hairline }]}
@@ -173,19 +226,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
   },
-  statsGrid: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    gap: spacing.sm,
-  },
-  statCell: {
-    flex: 1,
-    alignItems: 'center',
-    gap: 2,
-  },
-  statValue: {
-    ...typography.monoHero,
-  },
   exerciseList: {
     borderTopWidth: StyleSheet.hairlineWidth,
   },
@@ -217,9 +257,6 @@ const styles = StyleSheet.create({
   },
   monoData: {
     ...typography.monoData,
-  },
-  caption: {
-    ...typography.caption,
   },
   bodySm: {
     ...typography.bodySm,
