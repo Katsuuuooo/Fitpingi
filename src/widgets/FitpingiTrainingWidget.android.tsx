@@ -9,12 +9,8 @@ import {
   paddingAll,
 } from '@expo/ui/jetpack-compose/modifiers';
 import { createWidget, type WidgetEnvironment } from 'expo-widgets';
-import React from 'react';
 
-import {
-  createEmptyTrainingWidgetProps,
-  type TrainingWidgetProps,
-} from '@/domain/widgets/widgetSnapshots';
+import type { TrainingWidgetProps } from '@/domain/widgets/widgetSnapshots';
 
 const FitpingiTrainingWidgetLayout = (
   props: TrainingWidgetProps,
@@ -97,10 +93,26 @@ const FitpingiTrainingWidgetLayout = (
   );
 };
 
+const INITIAL_TRAINING_WIDGET_PROPS: TrainingWidgetProps = {
+  logicalDate: '',
+  dateLabel: 'Fitpingi',
+  status: 'signed_out',
+  statusLabel: 'Anmelden',
+  title: 'Fitpingi öffnen',
+  subtitle: 'Melde dich an, um deinen Trainingsplan zu sehen.',
+  plannedTimeLocal: null,
+  targetMusclesLabel: null,
+  trainingStreakDays: 0,
+  ctaLabel: 'Öffnen',
+  deepLinkUrl: 'fitpingi://(tabs)',
+  accentLightHex: '#1260CE',
+  accentDarkHex: '#5496F2',
+};
+
 const FitpingiTrainingWidget = createWidget<TrainingWidgetProps>(
   'FitpingiTrainingWidget',
   FitpingiTrainingWidgetLayout,
-  createEmptyTrainingWidgetProps(),
+  INITIAL_TRAINING_WIDGET_PROPS,
 );
 
 export default FitpingiTrainingWidget;

@@ -15,12 +15,8 @@ import {
   paddingAll,
 } from '@expo/ui/jetpack-compose/modifiers';
 import { createWidget, type WidgetEnvironment } from 'expo-widgets';
-import React from 'react';
 
-import {
-  createEmptyNutritionWidgetProps,
-  type NutritionWidgetProps,
-} from '@/domain/widgets/widgetSnapshots';
+import type { NutritionWidgetProps } from '@/domain/widgets/widgetSnapshots';
 
 const FitpingiNutritionWidgetLayout = (
   props: NutritionWidgetProps,
@@ -173,10 +169,33 @@ const FitpingiNutritionWidgetLayout = (
   );
 };
 
+const INITIAL_NUTRITION_WIDGET_PROPS: NutritionWidgetProps = {
+  logicalDate: '',
+  isSignedIn: false,
+  hasTargets: false,
+  consumedKcal: 0,
+  targetKcal: 0,
+  remainingKcal: 0,
+  isOverTarget: false,
+  calorieProgress: 0,
+  proteinConsumedG: 0,
+  proteinTargetG: 0,
+  proteinProgress: 0,
+  carbsConsumedG: 0,
+  carbsTargetG: 0,
+  carbsProgress: 0,
+  fatConsumedG: 0,
+  fatTargetG: 0,
+  fatProgress: 0,
+  accentLightHex: '#1260CE',
+  accentDarkHex: '#5496F2',
+  deepLinkUrl: 'fitpingi://(tabs)/nutrition',
+};
+
 const FitpingiNutritionWidget = createWidget<NutritionWidgetProps>(
   'FitpingiNutritionWidget',
   FitpingiNutritionWidgetLayout,
-  createEmptyNutritionWidgetProps(),
+  INITIAL_NUTRITION_WIDGET_PROPS,
 );
 
 export default FitpingiNutritionWidget;

@@ -11,7 +11,6 @@ import {
   createCustomNotification,
   type CustomNotificationEnvironment,
 } from 'expo-widgets';
-import React from 'react';
 
 import type { WorkoutLiveActivityProps } from '@/domain/widgets/widgetSnapshots';
 
