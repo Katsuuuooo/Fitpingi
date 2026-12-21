@@ -1,4 +1,4 @@
-import { useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import {
   AlertTriangle,
   Check,
@@ -6,6 +6,7 @@ import {
   Dumbbell,
   Flame,
   Lock,
+  Plus,
   Radio,
   RefreshCw,
   Search,
@@ -49,6 +50,7 @@ import {
   type FriendshipRecord,
   type SocialProfileRecord,
 } from '@/domain/social/socialDomain';
+import type { StoryAuthorGroup } from '@/domain/social/storiesDomain';
 import { useAuth } from '@/features/auth/AuthProvider';
 import {
   getCachedSocialPrivacy,
@@ -68,6 +70,11 @@ import {
   type FriendDailySummaryItem,
   type FriendLiveWorkoutItem,
 } from '@/features/social/socialService';
+import {
+  getCachedStoryGroups,
+  listActiveStories,
+  setCachedStoryGroups,
+} from '@/features/social/storiesService';
 import {
   MIN_TOUCH_TARGET,
   radii,
@@ -105,6 +112,7 @@ function getCheerIcon(iconKey: CheerIconKey) {
 export default function SocialScreen() {
   const { tokens } = useTheme();
   const { userId, isConfigured } = useAuth();
+  const router = useRouter();
   const params = useLocalSearchParams<{ invite?: string }>();
 
   const initialInvite =
@@ -123,6 +131,9 @@ export default function SocialScreen() {
   );
   const [activityEvents, setActivityEvents] = useState<FriendActivityEventItem[]>(
     [],
+  );
+  const [storyGroups, setStoryGroups] = useState<StoryAuthorGroup[]>(() =>
+    getCachedStoryGroups(),
   );
 
   // Search & invite state
@@ -179,15 +190,15 @@ export default function SocialScreen() {
     setNowMs(Date.now());
     setLoading(true);
     try {
-      const [profile, friendRows, lives, summaries, events] = await Promise.all(
-        [
+      const [profile, friendRows, lives, summaries, events, stories] =
+        await Promise.all([
           loadOwnSocialProfile(userId),
           listFriendshipsWithProfiles(userId),
           listFriendLiveWorkouts(userId),
           listFriendDailySummaries(userId, todayIso),
           listFriendActivityEvents(userId),
-        ],
-      );
+          listActiveStories(userId),
+        ]);
       setOwnProfile(profile);
       if (profile) {
         setHandleInput(profile.handle);
@@ -200,6 +211,7 @@ export default function SocialScreen() {
       setLiveWorkouts(lives);
       setDailySummaries(summaries);
       setActivityEvents(events);
+      setStoryGroups(stories);
     } finally {
       setLoading(false);
     }
@@ -499,6 +511,122 @@ export default function SocialScreen() {
             />
           </View>
         </HairlineCard>
+      ) : null}
+
+      {isConfigured ? (
+        <View style={styles.storyBarWrap}>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.storyBarContent}
+          >
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Neue 24-Stunden-Story erstellen"
+              onPress={() => router.push('/social/story-create')}
+              style={({ pressed }) => [
+                styles.storyItem,
+                { opacity: pressed ? 0.75 : 1 },
+              ]}
+            >
+              <View
+                style={[
+                  styles.storyRing,
+                  {
+                    borderWidth: 1,
+                    borderColor: tokens.accent.accentBorder,
+                    backgroundColor: tokens.accent.accentSubtleBg,
+                  },
+                ]}
+              >
+                <Plus
+                  size={22}
+                  strokeWidth={2}
+                  color={tokens.accent.accentText}
+                />
+              </View>
+              <Text
+                style={[styles.storyName, { color: tokens.ink }]}
+                numberOfLines={1}
+              >
+                + Story
+              </Text>
+            </Pressable>
+
+            {storyGroups.map((group, idx) => {
+              const initial = (
+                group.author.displayName.trim()[0] ??
+                group.author.handle[0] ??
+                'F'
+              ).toUpperCase();
+              const isHighlighted = group.hasUnseen || group.isOwn;
+              return (
+                <Pressable
+                  key={group.author.userId}
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    group.isOwn
+                      ? 'Eigene Story ansehen'
+                      : `Story von ${group.author.displayName} ansehen`
+                  }
+                  onPress={() => {
+                    setCachedStoryGroups(storyGroups);
+                    router.push({
+                      pathname: '/social/story-viewer',
+                      params: { authorIndex: String(idx) },
+                    });
+                  }}
+                  style={({ pressed }) => [
+                    styles.storyItem,
+                    { opacity: pressed ? 0.75 : 1 },
+                  ]}
+                >
+                  <View
+                    style={[
+                      styles.storyRing,
+                      {
+                        borderWidth: isHighlighted ? 2 : 1,
+                        borderColor: isHighlighted
+                          ? tokens.accent.accentFill
+                          : tokens.hairlineStrong,
+                        backgroundColor: tokens.card,
+                      },
+                    ]}
+                  >
+                    <View
+                      style={[
+                        styles.storyAvatarInner,
+                        { backgroundColor: tokens.inset },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.storyAvatarInitial,
+                          { color: tokens.inkBlack },
+                        ]}
+                      >
+                        {initial}
+                      </Text>
+                    </View>
+                  </View>
+                  <Text
+                    style={[
+                      styles.storyName,
+                      {
+                        color: isHighlighted
+                          ? tokens.inkBlack
+                          : tokens.inkSecondary,
+                      },
+                    ]}
+                    numberOfLines={1}
+                  >
+                    {group.isOwn ? 'Du' : group.author.displayName}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+        </View>
       ) : null}
 
       <SegmentedSwitch
@@ -1397,5 +1525,41 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderRadius: radii.md,
     paddingHorizontal: spacing.sm,
+  },
+  storyBarWrap: {
+    marginHorizontal: -SCREEN_MARGIN,
+  },
+  storyBarContent: {
+    paddingHorizontal: SCREEN_MARGIN,
+    gap: spacing.sm,
+    alignItems: 'center',
+  },
+  storyItem: {
+    width: 68,
+    alignItems: 'center',
+    gap: 6,
+  },
+  storyRing: {
+    width: 56,
+    height: 56,
+    borderRadius: radii.full,
+    padding: 3,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  storyAvatarInner: {
+    width: '100%',
+    height: '100%',
+    borderRadius: radii.full,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  storyAvatarInitial: {
+    ...typography.headingMd,
+  },
+  storyName: {
+    ...typography.caption,
+    textAlign: 'center',
+    width: '100%',
   },
 });

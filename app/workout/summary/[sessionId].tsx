@@ -1,6 +1,6 @@
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import * as Sharing from 'expo-sharing';
-import { Calendar, Clock, Share2, Trophy } from 'lucide-react-native';
+import { Calendar, Clock, Share2, Sparkles, Trophy } from 'lucide-react-native';
 import React, { useCallback, useRef, useState } from 'react';
 import { ScrollView, Share, StyleSheet, Text, View } from 'react-native';
 import ViewShot, { type ViewShotRef } from 'react-native-view-shot';
@@ -154,6 +154,18 @@ export default function WorkoutSummaryScreen() {
         loading={isSharing}
         disabled={isSharing}
         onPress={() => void handleShareWorkout()}
+      />
+
+      <ActionButton
+        variant="secondary"
+        icon={Sparkles}
+        label="Als Story teilen (24h)"
+        onPress={() =>
+          router.push({
+            pathname: '/social/story-create',
+            params: { sessionId: summary.id },
+          })
+        }
       />
 
       <View

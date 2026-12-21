@@ -55,3 +55,9 @@ export {
   WorkoutShareCard,
   type WorkoutShareCardProps,
 } from './WorkoutShareCard';
+export {
+  MacroRingSticker,
+  MuscleMapSticker,
+  StoryStickerOverlay,
+  WorkoutSummarySticker,
+} from './StoryStickers';

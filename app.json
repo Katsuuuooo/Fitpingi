@@ -64,6 +64,14 @@
       ],
       "expo-sharing",
       [
+        "expo-image-picker",
+        {
+          "photosPermission": "Fitpingi benötigt Zugriff auf deine Fotos, um Story-Bilder auszuwählen.",
+          "cameraPermission": "Fitpingi benötigt die Kamera zum Aufnehmen von Story-Fotos.",
+          "microphonePermission": false
+        }
+      ],
+      [
         "expo-widgets",
         {
           "bundleIdentifier": "com.fitpingi.app.ExpoWidgetsTarget",

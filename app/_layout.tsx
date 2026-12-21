@@ -191,6 +191,20 @@ function RootNavigator() {
           headerBackTitle: 'Zurück',
         }}
       />
+      <Stack.Screen
+        name="social/story-create"
+        options={{
+          title: 'Story erstellen',
+          headerBackTitle: 'Zurück',
+        }}
+      />
+      <Stack.Screen
+        name="social/story-viewer"
+        options={{
+          headerShown: false,
+          presentation: 'fullScreenModal',
+        }}
+      />
     </Stack>
   );
 }

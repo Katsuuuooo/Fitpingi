@@ -1,12 +1,12 @@
 # Project: Fitpingi
 
-> **Projektkontext:** Rein private, unveröffentlichte Personal-App (React Native + Expo + TypeScript, iOS & Android) für Training, dynamischen Trainingsplan und einfache Ernährung gemäß `/home/antigravity/upload/2ff41e94-3d31-4af5-9e02-cfceab58ee2f/plan-final.md`. **Phase 1** (`4135819`), **Phase 2.1** (`8183134`) und **Phase 2.2** (`0b8bb96`) sind in `origin/main` gemerged und gepusht. **Phase 3.1** (Privater Freundeskreis: Freundesystem, strikte RLS-Projektionen, Live-Workout-Sharing & Realtime-Anfeuern) ist lokal auf `feat/phase3-1-social-friends-live` umgesetzt & verifiziert (**noch kein Commit / `git push`**; **Stopp vor Phase 3.2**).
+> **Projektkontext:** Rein private, unveröffentlichte Personal-App (React Native + Expo + TypeScript, iOS & Android) für Training, dynamischen Trainingsplan und einfache Ernährung gemäß `/home/antigravity/upload/2ff41e94-3d31-4af5-9e02-cfceab58ee2f/plan-final.md`. **Alle Meilensteine aus `plan-final.md` (Phase 1, Phase 2.1, Phase 2.2, Phase 3.1 & Phase 3.2)** sind vollständig umgesetzt, verifiziert und in `origin/main` gemerged.
 
 ## Architecture
 - **Offline-First Local Core:** `expo-sqlite` (`enableFTS: true`, `WAL`, `foreign_keys = ON`) mit `drizzle-orm` (SQLite) als primäre 0-ms-Lese-/Schreibquelle; isolierte MMKV-v4-Instanzen (`fitpingi.app-prefs` für `hueAngle`/`themePreference`, `fitpingi.user-state` für `activeUserId`/`aiConsentGranted`/`aiConsentTimestampMs`/`activeSessionId`/`activeTimerNotificationId`, lokale Reminder-Keys sowie Social-Privacy-Opt-In-Cache, `fitpingi.auth-session` mit explizitem `encryptionType: 'AES-256'` und `<= 32` UTF-8-Bytes-Schlüssel in `expo-secure-store`).
 - **Non-Blocking Cloud Sync:** 14 synchronisierte Nutzertabellen in striktem azyklischem 6-Rang-FK-DAG (`0..5`), client-generierte UUIDs, clientseitiger `updated_at` (Last-Write-Wins), serverseitiges `server_synced_at` (Pull-Cursor ohne Clock-Skew-Lücken), `deleted_at` (Tombstones) und lokale `sync_outbox` (mit `2.500 ms` Debounce während aktiver Workout-Eingaben).
-- **Backend, KI & Social Projections:** Supabase Auth (E-Mail + Passwort), PostgreSQL mit strikter RLS (`(select auth.uid()) = user_id` unverändert auf allen privaten Kerntabellen), getrennte Opt-in-Projektionstabellen (`social_profiles`, `friendships`, `shared_daily_summaries`, `shared_activity_events`, `active_workout_sessions`, `workout_cheers`) + Supabase Realtime für Live-Workouts & Anfeuern, zwei `SECURITY DEFINER`-Lifecycle-RPCs (`reset_user_tracking_data`, `delete_user_account`) sowie geschützte Deno-Edge-Function `parse-food` (`verify_jwt = true`, `gemini-3.5-flash-lite` mit `store: false`).
-- **Reine Domain-Logik:** Sämtliche zeitkritische, mathematische, Planungs-, Widget- und Social-Logik liegt framework-frei unter `src/domain/` und ist ohne Simulator vollständig in Node (`vitest`) unit-testbar.
+- **Backend, KI & Social Projections:** Supabase Auth (E-Mail + Passwort), PostgreSQL mit strikter RLS (`(select auth.uid()) = user_id` unverändert auf allen privaten Kerntabellen), getrennte Opt-in-Projektionstabellen (`social_profiles`, `friendships`, `shared_daily_summaries`, `shared_activity_events`, `active_workout_sessions`, `workout_cheers`), 24h-Stories (`stories`, `story_views`, `story_cheers`, privater Bucket `fitpingi-stories` + stündlicher `pg_cron`-Cleanup `purge_expired_stories`), Supabase Realtime für Live-Workouts & Anfeuern, zwei `SECURITY DEFINER`-Lifecycle-RPCs (`reset_user_tracking_data`, `delete_user_account`) sowie geschützte Deno-Edge-Function `parse-food` (`verify_jwt = true`, `gemini-3.5-flash-lite` mit `store: false`).
+- **Reine Domain-Logik:** Sämtliche zeitkritische, mathematische, Planungs-, Widget-, Social- und Story-Logik liegt framework-frei unter `src/domain/` und ist ohne Simulator vollständig in Node (`vitest`) unit-testbar.
 - **Einheitliche Tagesgrenze:** App-weites `computeLogicalDate(epochMs)` mit `04:00 Uhr` Lokalzeit über reine lokale Kalenderarithmetik (immun gegen 23h/25h-Sommerzeitwechsel).
 - **Native Widgets & Live Surfaces (`expo-widgets` ~58.0.34, CNG):** Rein lokal (`enablePushNotifications: false`, App Group `group.com.fitpingi.app`); iOS WidgetKit & ActivityKit (`@expo/ui/swift-ui`, nativer `timerInterval`-Countdown ohne Push-Server) sowie Android Jetpack Glance Widgets & Ongoing Custom Notification (`@expo/ui/jetpack-compose`).
 
@@ -38,7 +38,7 @@ Every feature from `plan-final.md` is assigned a gated milestone (`Schritt B`, `
 | 21 | Supplement- & Dynamische Preworkout-Erinnerungen | Tägliche lokale Notifications inkl. OS-Action *„Genommen“*, dynamisches Rescheduling via Plan- & Session-Hooks | Phase 2.1 | `plan-final.md` §Phase 2 |
 | 22 | Native Live Activity, Ongoing Notification & Widgets | iOS Live Activity / Dynamic Island (`WorkoutLiveActivity`), Android Ongoing Notification (`WorkoutOngoingNotification`), iOS WidgetKit & Android Glance Widgets (`FitpingiNutritionWidget`, `FitpingiTrainingWidget`) via `expo-widgets` | Phase 2.2 | `plan-final.md` §Phase 2 |
 | 23 | Privater Freundeskreis, Opt-in-Projektionen, Live-Sharing & Anfeuern | `0004_phase3_social_projections.sql` (strikte Projektionstabellen & RLS), `@handle`/Invite-Suche, `Freunde`-Tab, Live-Workout-Opt-in & animiertes Realtime-Anfeuern-Banner mit Haptik | Phase 3.1 | `plan-final.md` §Phase 3 |
-| 24 | 24h-Stories, Sticker & Viewer | Foto-/Text-Stories, private Storage Bucket + `pg_cron` 24h-Ablauf, Workout-/Muskel-SVG-/Makro-Sticker, Story-Leiste & Vollbild-Viewer | Phase 3.2 | `plan-final.md` §Phase 3 (offen) |
+| 24 | 24h-Stories, Sticker & Vollbild-Viewer | `0005_phase3_stories.sql` (privater Bucket `fitpingi-stories` + `pg_cron`-Cleanup), Foto-/Text-Composer (`expo-image-picker`), Workout-/15er-Muskel-SVG-/Makro-Ring-Sticker, Story-Leiste, Vollbild-Viewer mit Preloading & Quick-Anfeuern, 1-Tap-Export aus Workout-Zusammenfassung | Phase 3.2 | `plan-final.md` §Phase 3 |
 
 ## Milestones
 | # | Name | Scope | Dependencies | Status |
@@ -48,8 +48,8 @@ Every feature from `plan-final.md` is assigned a gated milestone (`Schritt B`, `
 | 2–5 | Phase 1 (C.1–C.4) | Vollständiges persönliches MVP + `eas.json` | Milestone 1 | DONE (in `main` @ `4135819`) |
 | 6 | Phase 2.1: Streaks, Basis-Sharing & Erinnerungen | `streaks.ts`, `reminders.ts`, `WorkoutShareCard`, `reminders/index.tsx` | Milestone 5 | DONE (in `main` @ `8183134`) |
 | 7 | Phase 2.2: Live Activity & Homescreen-Widgets | `expo-widgets` CNG, `widgetSnapshots.ts`, iOS/Android Widgets, Live Activity & Ongoing Notification | Milestone 6 | DONE (in `main` @ `0b8bb96`) |
-| 8 | Phase 3.1: Freundesystem, Projektionen, Live-Sharing & Anfeuern | `0004_phase3_social_projections.sql`, `socialDomain.ts`, `socialService.ts`, `app/(tabs)/social.tsx`, Live-Share-Chip & Cheer-Banner in `active.tsx` + Unit Tests | Milestone 7 + User Confirmation | DONE (lokal auf `feat/phase3-1-social-friends-live`, verifiziert: 18/18 Testdateien, 156/156 Tests, tsc/lint/eslint/drizzle/expo-doctor/iOS-Bundle OK; kein Push) |
-| 9 | Phase 3.2: 24h-Stories, Sticker & Viewer | `stories` + `story_views` + Storage Bucket + `pg_cron`, 15er-Muskel-SVG-Sticker, Story-Composer & Vollbild-Viewer | Milestone 8 + User Confirmation | PENDING |
+| 8 | Phase 3.1: Freundesystem, Projektionen, Live-Sharing & Anfeuern | `0004_phase3_social_projections.sql`, `socialDomain.ts`, `socialService.ts`, `app/(tabs)/social.tsx`, Live-Share-Chip & Cheer-Banner in `active.tsx` | Milestone 7 | DONE (in `main` @ `3ae8e00`) |
+| 9 | Phase 3.2: 24h-Stories, Sticker & Vollbild-Viewer | `0005_phase3_stories.sql`, `storiesDomain.ts`, `StoryStickers.tsx`, `storiesService.ts`, `story-create.tsx`, `story-viewer.tsx`, Story-Leiste & 1-Tap-Summary-Export + Unit Tests | Milestone 8 | DONE (in `main`, verifiziert: 19/19 Testdateien, 164/164 Tests) |
 
 ## Interface Contracts
 - **Domain ↔ Repositories (`src/domain/*` ↔ `src/features/*/repo.ts`):** Pure TypeScript DTOs/functions in `src/domain/` with zero Expo/RN runtime imports; repositories execute SQLite writes + `sync_outbox` enqueue atomically inside `db.withTransactionAsync()`.
@@ -58,31 +58,31 @@ Every feature from `plan-final.md` is assigned a gated milestone (`Schritt B`, `
 - **Food & AI Channels (`src/providers/{nutrition,ai}/`):** `openFoodFactsClient` reads OFF v2 with mandatory `User-Agent`; `geminiFoodParserClient` requires `aiConsentGranted === true` and calls Supabase `parse-food` Edge Function.
 - **Reminder Scheduling (`src/features/reminders/reminderService.ts`):** Triggered via lazy dynamic `import()` from `planRepo.ts` and `workoutRepo.ts`; cancelled via `cancelAllScheduledAppNotifications()` in `accountActions.ts`.
 - **Widgets & Live Activity Bridges (`src/features/widgets/`):** Triggered via lazy dynamic `import()`; all `'widget'` functions under `src/widgets/` are strictly self-contained.
-- **Social Projections & Realtime (`src/features/social/socialService.ts`):** Strictly opt-in (all 3 share flags default OFF); private core tables never exposed to friends; Realtime channel `fitpingi:cheers:<userId>` + `postgres_changes` deliver incoming cheers to `ActiveWorkoutScreen`.
-- **Account Lifecycle (`src/sync/accountActions.ts`):** `logout()`, `resetTrackingData()`, and `deleteAccount()` cancel all notifications, stop remote `active_workout_sessions`, end Live Activities/Ongoing Notifications, and clear/refresh widgets.
+- **Social Projections, Stories & Realtime (`src/features/social/{socialService,storiesService}.ts`):** Strictly opt-in; private core tables never exposed to friends; private Storage bucket `fitpingi-stories` serves signed URLs only to owner & accepted friends while `expires_at > now()`; Realtime channel `fitpingi:cheers:<userId>` + `postgres_changes` deliver incoming cheers to `ActiveWorkoutScreen`.
+- **Account Lifecycle (`src/sync/accountActions.ts`):** `logout()`, `resetTrackingData()`, and `deleteAccount()` cancel all notifications, stop remote `active_workout_sessions`, end Live Activities/Ongoing Notifications, remove stories & storage objects (server-side RPC), and clear/refresh widgets.
 
 ## Code Layout
 ```text
 Fitpingi/
 ├── .gitignore                  # Includes .agents/ (teamwork metadata excluded from git)
 ├── .env.example                # EXPO_PUBLIC_SUPABASE_URL & EXPO_PUBLIC_SUPABASE_ANON_KEY (Publishable Key nutzt denselben Slot)
-├── app.json                    # Expo CNG plugins (inkl. expo-widgets: App Group + iOS/Android Widgets)
+├── app.json                    # Expo CNG plugins (inkl. expo-widgets + expo-image-picker)
 ├── eas.json                    # EAS Build profiles (inkl. preview-simulator für iOS)
 ├── DESIGN.md / SCHEMA.md / PLAN.md / PROJECT.md
-├── app/                        # Expo Router screens (inkl. (tabs)/social.tsx, reminders/index.tsx)
+├── app/                        # Expo Router screens (inkl. (tabs)/social.tsx, social/story-create.tsx, social/story-viewer.tsx, reminders/index.tsx)
 ├── assets/                     # Normalized ExerciseDB v1 JSON, DE translations, DE food seed, sounds
 ├── src/
 │   ├── theme/                  # tokens.ts, hueEngine.ts, typography.ts, ThemeProvider.tsx
 │   ├── storage/                # MMKV v4 isolated instances & key contracts (inkl. Reminder- & Social-Keys)
 │   ├── db/                     # Drizzle SQLite client, schema, FTS5 custom migrations, seeds
 │   ├── sync/                   # Supabase client, outbox, LWW sync engine, account actions
-│   ├── domain/                 # Pure TS logic (+ streaks.ts, reminders.ts, widgetSnapshots.ts, socialDomain.ts)
+│   ├── domain/                 # Pure TS logic (+ streaks.ts, reminders.ts, widgetSnapshots.ts, socialDomain.ts, storiesDomain.ts)
 │   ├── providers/              # ExerciseCatalogProvider, OpenFoodFactsClient, GeminiFoodParserClient
-│   ├── components/ui/          # HairlineCard, SegmentedSwitch, SplitSetRow, CouplerButton, StickyRestTimer, BottomSheetShell, Badges, WorkoutShareCard
+│   ├── components/ui/          # HairlineCard, SegmentedSwitch, SplitSetRow, CouplerButton, StickyRestTimer, BottomSheetShell, Badges, WorkoutShareCard, StoryStickers
 │   ├── widgets/                # Isolated 'widget' layouts (.ios.tsx SwiftUI, .android.tsx Compose Glance, .ts stubs)
 │   └── features/               # auth, profile, workouts, planner, nutrition, settings, streaks, reminders, widgets, social
 ├── supabase/
-│   ├── migrations/             # 0001..0004 (MVP Core, Reset/Delete RPCs, AI Quota, Phase 3.1 Social Projections)
+│   ├── migrations/             # 0001..0005 (MVP Core, Reset/Delete RPCs, AI Quota, Phase 3.1 Social Projections, Phase 3.2 Stories & Storage/pg_cron)
 │   └── functions/parse-food/   # Deno Edge Function (JWT + rate limit + Gemini 3.5 Flash-Lite store:false)
-└── tests/unit/                 # 18 Vitest pure unit test suites (156 tests)
+└── tests/unit/                 # 19 Vitest pure unit test suites (164 tests)
 ```
