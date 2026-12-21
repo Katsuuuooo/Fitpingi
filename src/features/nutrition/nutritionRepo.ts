@@ -116,6 +116,12 @@ function generateId(): string {
   });
 }
 
+function refreshNutritionWidgetInBackground(userId: string): void {
+  void import('@/features/widgets/widgetBridge')
+    .then((mod) => mod.syncNutritionWidget(userId))
+    .catch(() => undefined);
+}
+
 function foodItemToRow(
   row: typeof foodItems.$inferSelect,
   overrides?: Partial<Record<string, unknown>>,
@@ -655,6 +661,7 @@ export async function logEntryFromFoodItem(
   });
 
   triggerBackgroundSync(userId);
+  refreshNutritionWidgetInBackground(userId);
   return {
     id: entryId,
     userId,
@@ -823,6 +830,7 @@ export async function logSnapshotEntries(
   });
 
   triggerBackgroundSync(userId);
+  refreshNutritionWidgetInBackground(userId);
   return createdIds;
 }
 
@@ -914,6 +922,7 @@ export async function updateNutritionEntry(
   });
 
   triggerBackgroundSync(userId);
+  refreshNutritionWidgetInBackground(userId);
 }
 
 export async function deleteNutritionEntry(
@@ -966,4 +975,5 @@ export async function deleteNutritionEntry(
   });
 
   triggerBackgroundSync(userId);
+  refreshNutritionWidgetInBackground(userId);
 }

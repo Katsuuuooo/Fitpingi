@@ -138,6 +138,12 @@ export async function logout(options?: LogoutOptions): Promise<LogoutResult> {
   await invalidateAndDrainActiveSync();
   await wipeAllUserTablesAndSyncState();
   clearUserStateOnLogout();
+  void import('@/features/widgets/liveWorkoutBridge')
+    .then((mod) => mod.endActiveWorkoutLiveSurface())
+    .catch(() => undefined);
+  void import('@/features/widgets/widgetBridge')
+    .then((mod) => mod.clearWidgetsOnSignOut())
+    .catch(() => undefined);
 
   return { status: 'completed', pendingCount };
 }
@@ -148,7 +154,7 @@ export async function logout(options?: LogoutOptions): Promise<LogoutResult> {
  * 2. Cancel/drain active sync and cancel scheduled local timer notification.
  * 3. Delete 13 SQLite tracking tables (Rank 5 -> 0) + matching `sync_outbox`/`sync_cursors` rows
  *    (strictly preserves `profiles` and its outbox/cursor rows).
- * 4. Remove strictly the 4 non-identity `fitpingi.user-state` keys (preserves `activeUserId`).
+ * 4. Remove strictly the non-identity `fitpingi.user-state` tracking keys (preserves `activeUserId`).
  * 5. Invoke optional `hooks.onAfterResetTracking(userId)` (e.g. re-seed staple foods in C.4).
  */
 export async function resetTrackingData(
@@ -174,9 +180,15 @@ export async function resetTrackingData(
   await invalidateAndDrainActiveSync();
   await wipeTrackingTablesAndSyncState();
   clearTrackingUserStateOnReset();
+  void import('@/features/widgets/liveWorkoutBridge')
+    .then((mod) => mod.endActiveWorkoutLiveSurface())
+    .catch(() => undefined);
 
   if (userId) {
     await hooks?.onAfterResetTracking?.(userId);
+    void import('@/features/widgets/widgetBridge')
+      .then((mod) => mod.syncAllWidgets(userId))
+      .catch(() => undefined);
   }
 }
 
@@ -205,4 +217,10 @@ export async function deleteAccount(): Promise<void> {
   await invalidateAndDrainActiveSync();
   await wipeAllUserTablesAndSyncState();
   clearAllStoresOnDelete();
+  void import('@/features/widgets/liveWorkoutBridge')
+    .then((mod) => mod.endActiveWorkoutLiveSurface())
+    .catch(() => undefined);
+  void import('@/features/widgets/widgetBridge')
+    .then((mod) => mod.clearWidgetsOnSignOut())
+    .catch(() => undefined);
 }

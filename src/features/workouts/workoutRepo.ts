@@ -130,6 +130,44 @@ function generateId(): string {
   });
 }
 
+let liveWorkoutDebounceTimer: ReturnType<typeof setTimeout> | null = null;
+
+function refreshLiveWorkoutInBackground(userId: string): void {
+  if (liveWorkoutDebounceTimer !== null) {
+    clearTimeout(liveWorkoutDebounceTimer);
+    liveWorkoutDebounceTimer = null;
+  }
+  void import('@/features/widgets/liveWorkoutBridge')
+    .then((mod) => mod.syncActiveWorkoutLiveSurfaceForUser(userId))
+    .catch(() => undefined);
+}
+
+function refreshLiveWorkoutDebounced(userId: string): void {
+  if (liveWorkoutDebounceTimer !== null) {
+    clearTimeout(liveWorkoutDebounceTimer);
+  }
+  liveWorkoutDebounceTimer = setTimeout(() => {
+    liveWorkoutDebounceTimer = null;
+    refreshLiveWorkoutInBackground(userId);
+  }, 300);
+}
+
+function endLiveWorkoutInBackground(): void {
+  if (liveWorkoutDebounceTimer !== null) {
+    clearTimeout(liveWorkoutDebounceTimer);
+    liveWorkoutDebounceTimer = null;
+  }
+  void import('@/features/widgets/liveWorkoutBridge')
+    .then((mod) => mod.endActiveWorkoutLiveSurface())
+    .catch(() => undefined);
+}
+
+function refreshTrainingWidgetInBackground(userId: string): void {
+  void import('@/features/widgets/widgetBridge')
+    .then((mod) => mod.syncTrainingWidget(userId))
+    .catch(() => undefined);
+}
+
 function parseMuscles(json: string | null | undefined): MuscleGroup15[] {
   if (!json) {
     return [];
@@ -783,6 +821,8 @@ export async function startFreeSession(
 
   userStateStorage.set(MMKV_KEYS.userState.activeSessionId, id);
   triggerBackgroundSync(userId);
+  refreshLiveWorkoutInBackground(userId);
+  refreshTrainingWidgetInBackground(userId);
   return id;
 }
 
@@ -978,6 +1018,8 @@ export async function startSessionFromTemplate(
   void import('@/features/reminders/reminderService')
     .then((mod) => mod.syncPreworkoutReminders(userId))
     .catch(() => undefined);
+  refreshLiveWorkoutInBackground(userId);
+  refreshTrainingWidgetInBackground(userId);
   return sessionId;
 }
 
@@ -1115,6 +1157,7 @@ export async function addExerciseToSession(
   });
 
   triggerBackgroundSync(userId);
+  refreshLiveWorkoutInBackground(userId);
   return seId;
 }
 
@@ -1181,6 +1224,7 @@ export async function removeExerciseFromSession(
   });
 
   triggerBackgroundSync(userId);
+  refreshLiveWorkoutInBackground(userId);
 }
 
 export async function swapSessionExercise(
@@ -1249,6 +1293,7 @@ export async function swapSessionExercise(
   });
 
   triggerBackgroundSync(userId);
+  refreshLiveWorkoutInBackground(userId);
 }
 
 export async function reorderSessionExercises(
@@ -1292,6 +1337,7 @@ export async function reorderSessionExercises(
   });
 
   triggerBackgroundSync(userId);
+  refreshLiveWorkoutInBackground(userId);
 }
 
 export async function updateSessionExerciseConfig(
@@ -1470,6 +1516,7 @@ export async function updateSessionExerciseConfig(
   });
 
   triggerBackgroundSync(userId);
+  refreshLiveWorkoutInBackground(userId);
 }
 
 export async function addSetToSessionExercise(
@@ -1541,6 +1588,7 @@ export async function addSetToSessionExercise(
   });
 
   triggerBackgroundSync(userId);
+  refreshLiveWorkoutInBackground(userId);
 }
 
 export async function removeSetBlockFromSessionExercise(
@@ -1611,6 +1659,7 @@ export async function removeSetBlockFromSessionExercise(
   });
 
   triggerBackgroundSync(userId);
+  refreshLiveWorkoutInBackground(userId);
 }
 
 /**
@@ -1761,6 +1810,7 @@ export async function updateSetFieldValue(
   });
 
   triggerBackgroundSync(userId);
+  refreshLiveWorkoutDebounced(userId);
 }
 
 export async function copyPriorToSet(
@@ -1876,6 +1926,7 @@ export async function copyPriorToSet(
   });
 
   triggerBackgroundSync(userId);
+  refreshLiveWorkoutInBackground(userId);
 }
 
 export async function toggleSetCompletion(
@@ -1923,6 +1974,7 @@ export async function toggleSetCompletion(
   });
 
   triggerBackgroundSync(userId);
+  refreshLiveWorkoutInBackground(userId);
 }
 
 export async function updateSetBlockTypeOrRest(
@@ -1977,6 +2029,7 @@ export async function updateSetBlockTypeOrRest(
   });
 
   triggerBackgroundSync(userId);
+  refreshLiveWorkoutInBackground(userId);
 }
 
 export async function updateSessionTimerState(
@@ -2035,6 +2088,7 @@ export async function updateSessionTimerState(
   });
 
   triggerBackgroundSync(userId);
+  refreshLiveWorkoutInBackground(userId);
 }
 
 /**
@@ -2353,6 +2407,8 @@ export async function completeSession(
   void import('@/features/reminders/reminderService')
     .then((mod) => mod.syncPreworkoutReminders(userId))
     .catch(() => undefined);
+  endLiveWorkoutInBackground();
+  refreshTrainingWidgetInBackground(userId);
 }
 
 export async function discardSession(
@@ -2411,4 +2467,6 @@ export async function discardSession(
   void import('@/features/reminders/reminderService')
     .then((mod) => mod.syncPreworkoutReminders(userId))
     .catch(() => undefined);
+  endLiveWorkoutInBackground();
+  refreshTrainingWidgetInBackground(userId);
 }

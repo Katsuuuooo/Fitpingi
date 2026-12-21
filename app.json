@@ -62,7 +62,52 @@
           "configureAndroidBackup": true
         }
       ],
-      "expo-sharing"
+      "expo-sharing",
+      [
+        "expo-widgets",
+        {
+          "bundleIdentifier": "com.fitpingi.app.ExpoWidgetsTarget",
+          "groupIdentifier": "group.com.fitpingi.app",
+          "enablePushNotifications": false,
+          "enableAndroid": true,
+          "widgets": [
+            {
+              "name": "FitpingiNutritionWidget",
+              "displayName": "Ernährung",
+              "description": "Verbleibende Kalorien und Makro-Fortschritt (04:00-Tagesgrenze).",
+              "ios": {
+                "supportedFamilies": ["systemSmall", "systemMedium"],
+                "initialLayout": "src/widgets/FitpingiNutritionWidget.ios.tsx"
+              },
+              "android": {
+                "targetCellWidth": 4,
+                "targetCellHeight": 2,
+                "minWidth": 250,
+                "minHeight": 110,
+                "resizeMode": "horizontal",
+                "initialLayout": "src/widgets/FitpingiNutritionWidget.android.tsx"
+              }
+            },
+            {
+              "name": "FitpingiTrainingWidget",
+              "displayName": "Training heute",
+              "description": "Heutiges geplantes Workout aus deinem dynamischen Trainingsplan.",
+              "ios": {
+                "supportedFamilies": ["systemSmall", "systemMedium"],
+                "initialLayout": "src/widgets/FitpingiTrainingWidget.ios.tsx"
+              },
+              "android": {
+                "targetCellWidth": 4,
+                "targetCellHeight": 2,
+                "minWidth": 250,
+                "minHeight": 110,
+                "resizeMode": "horizontal",
+                "initialLayout": "src/widgets/FitpingiTrainingWidget.android.tsx"
+              }
+            }
+          ]
+        }
+      ]
     ]
   }
 }

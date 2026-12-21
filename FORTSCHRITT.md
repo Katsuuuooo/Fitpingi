@@ -1,8 +1,8 @@
 # Fitpingi — Projektfortschritt & Wiederaufnahme-Stand
 
-> **Status:** **Phase-1-MVP in `origin/main` (`4135819`) · Phase 2.1 lokal abgeschlossen & verifiziert — Stopp vor Phase 2.2** (`2026-12-21`)  
-> **Arbeits-Branch:** `feat/phase2-1-streaks-sharing-reminders` (abgezweigt von `main` @ `4135819`, lokal, **kein Commit / `git push`** für Phase 2.1)  
-> **Scope:** Phase 2.1 umgesetzt (Intelligente Streaks, Basis-Sharing, Supplement- & dynamische Preworkout-Erinnerungen). **Kein** Phase-2.2-Native-Bridge-Code, keine Phase-3-Social-Tabellen, keine Remote-Push-Kampagnen, keine Fake-Wasser-UI (Hydration explizit verschoben).
+> **Status:** **Phase 1 (`4135819`) & Phase 2.1 (`8183134`) in `origin/main` · Phase 2.2 lokal abgeschlossen & verifiziert — Stopp vor Phase 3** (`2026-12-21`)  
+> **Arbeits-Branch:** `feat/phase2-2-live-activity-widgets` (abgezweigt von `main` @ `8183134`, lokal, **kein Commit / `git push`** für Phase 2.2)  
+> **Scope:** Phase 2 komplett umgesetzt (Phase 2.1 gepusht; Phase 2.2 lokal verifiziert: iOS Live Activity / Dynamic Island, Android Ongoing Notification, iOS WidgetKit & Android Glance Homescreen-Widgets via `expo-widgets`). **Keine** Phase-3-Social-Tabellen, **kein** APNs-/FCM-Push-Server (`enablePushNotifications: false`), **kein** Hydration-Widget (explizit verschoben bis Wasser-Tracking).
 
 ---
 
@@ -10,61 +10,60 @@
 
 | Schritt | Inhalt | Status |
 |---|---|---|
-| **Schritt A** | Design-Auswahl: Option 1 „Schweizer Monochrom-Studio“ (`v0` + `Cal.com`), `hueAngle = 215°` (Kobaltblau) | **DONE** (genehmigt) |
-| **Schritt B** | Fundament: `.gitignore`, `DESIGN.md`, `SCHEMA.md`, `PLAN.md`, `PROJECT.md` | **DONE** (genehmigt) |
-| **Schritt C.1–C.4** | Vollständiger Phase-1-MVP (Auth, Profil/Makros, Workouts/`L \| R`, Planer, Ernährung/OFF/KI, Export/Reset/Delete) + `eas.json` | **DONE (`origin/main` @ `4135819`)** |
-| **Phase 2.1** | Intelligente Streaks, Basis-Sharing (`ViewShot` PNG + Text-Fallback), Supplement- & dynamische Preworkout-Erinnerungen | **DONE (lokal verifiziert — wartet auf Commit/Push-Freigabe)** |
-| **Phase 2.2** | iOS Live Activity / Dynamic Island, Android Ongoing Notification, Homescreen-Widgets (WidgetKit / Glance) + native Storage Bridge | **OFFEN (Hard Stop nach Phase 2.1)** |
+| **Schritt A & B** | Design-Auswahl (Option 1 „Schweizer Monochrom-Studio“, `hueAngle = 215°`) & Fundament (`DESIGN.md`, `SCHEMA.md`, `PLAN.md`, `PROJECT.md`) | **DONE** |
+| **Phase 1 (C.1–C.4)** | Vollständiger MVP (Auth/Offline/Sync, Profil/Makros, Workouts/`L \| R`, Planer, Ernährung/OFF/KI, Export/Reset/Delete) + `eas.json` | **DONE (`origin/main` @ `4135819`)** |
+| **Phase 2.1** | Intelligente Streaks, Basis-Sharing (`ViewShot` PNG + Text-Fallback), Supplement- & dynamische Preworkout-Erinnerungen | **DONE (`origin/main` @ `8183134`)** |
+| **Phase 2.2** | iOS Live Activity / Dynamic Island, Android Ongoing Notification, iOS WidgetKit & Android Glance Homescreen-Widgets (`expo-widgets`) | **DONE (lokal verifiziert — wartet auf Commit/Push-Freigabe)** |
+| **Phase 3** | Privater Freundeskreis (Social-Projektionen, Live-Workout-Sharing, Anfeuern, 24h-Stories) | **OFFEN (Stopp vor Phase 3)** |
 
 ---
 
-## 2. Gelieferte Phase-2.1-Module (auf Basis von `main` `4135819`)
+## 2. Gelieferte Phase-2.2-Module (auf Basis von `main` `8183134`)
 
-### Pakete, MMKV & Account-Cleanup
-- `react-native-view-shot` installiert (`package.json`, `package-lock.json`).
-- `src/storage/keys.ts` & `src/storage/mmkv.ts`: 4 lokale `userState`-Keys (`supplementRemindersJson`, `supplementTakenByDateJson`, `preworkoutReminderConfigJson`, `preworkoutNotificationIdsJson`) inkl. typisierter Getter/Setter und Aufnahme in `TRACKING_USER_STATE_KEYS`.
-- `src/sync/accountActions.ts`: `cancelAllScheduledAppNotifications()` bricht Timer-, Supplement- und Preworkout-Benachrichtigungen bei `logout()`, `resetTrackingData()` und `deleteAccount()` ab.
+### Pakete & Expo CNG Konfiguration
+- `expo-widgets` (`~58.0.34`) + `@expo/ui` (`~58.2.0`) installiert (`package.json`, `package-lock.json`).
+- `app.json`: `"expo-widgets"` Plugin konfiguriert (`bundleIdentifier: "com.fitpingi.app.ExpoWidgetsTarget"`, `groupIdentifier: "group.com.fitpingi.app"`, `enablePushNotifications: false`, `enableAndroid: true`, Widgets `FitpingiNutritionWidget` & `FitpingiTrainingWidget` jeweils mit `ios.initialLayout` & `android.initialLayout`). Per `npx expo config --type introspect` geprüft: `com.apple.security.application-groups: ["group.com.fitpingi.app"]`, kein `aps-environment`.
 
-### Reine Domain-Logik (`src/domain/`)
-- `src/domain/streaks/streaks.ts`: `computeTrainingStreak` (reguläre geplante Rest Days geschützt; 0-Workout-Plan = `0`; `auto_shift`, `missed`, `skipped`, `manual_shift` brechen strikt; offenes Heute erhält Gestern; Plan-Revisionen bleiben konsistent; Fallback ohne Plan), `computeNutritionStreak`, `formatWorkoutShareText`.
-- `src/domain/reminders/reminders.ts`: `parseLocalTimeHHMM`, `normalizeLeadMinutes`, `computePreworkoutReminderSchedule` (nur `workout_planned`, überspringt Rest Days / `auto_shift` / `manual_rest` / `skipped` / `in_progress` / `completed` / vergangene Trigger, beachtet `swap` & `pull_forward` sowie `04:00`-Tagesgrenze), `isSupplementTakenForDate`, `toggleSupplementTakenForDate`, `pruneOldTakenDates`.
+### Reine Domain-Logik (`src/domain/widgets/`)
+- `src/domain/widgets/widgetSnapshots.ts`:
+  - `buildNutritionWidgetSnapshot` (`04:00`-Tagesgrenze, verbleibende / überschrittene Kalorien, geklemmte `0..1` Makro-Fortschritte, `hueAngle`-Akzentfarben, `fitpingi://(tabs)/nutrition`).
+  - `buildTrainingWidgetSnapshot` (aktives Training bevorzugt → `fitpingi://workout/active`, geplantes Training mit Uhrzeit/Ziel-Muskelgruppen/Streak, Rest Day mit nächstem Training, Kein-Plan-Fallback).
+  - `buildWorkoutLiveActivitySnapshot` (aktive Übung & erster offener Satzblock, `Satz X/Y`, expliziter `L | R`-Seitenstatus, alle 4 Lastmodi `kg`/`+kg`/`BW`/`-kg`, nativer Countdown-Zeitraum `timerStartedAtMs`/`timerEndsAtMs` für `rest` & `side_switch`).
+  - `buildAndroidOngoingNotificationCopy` (kompakter DE-Titel & -Text für Android Notification Shade / Screenreader).
 
-### Services, Repos & Scheduling-Hooks
-- `src/features/streaks/streakRepo.ts`: `getStreakSnapshot(userId, logicalToday)` auf Basis von SQLite (`workout_sessions`, `nutrition_entries`) und aktivem `planRepo`-Kontext.
-- `src/features/workouts/restTimerService.ts`: Vordergrund-Banner/Sound für `supplement_reminder` und `preworkout_reminder` aktiviert; `rest_timer` im Vordergrund weiter unterdrückt und per `data.kind` markiert.
-- `src/features/reminders/reminderService.ts`: Android-Channel `fitpingi-reminders`, Notification-Action-Category `supplement_reminder` (ohne `:`/`-`) mit Action `mark_taken` (*„Genommen“*, `opensAppToForeground: true`), Supplement-CRUD (`DAILY`), Preworkout-Config & `syncPreworkoutReminders` (`DATE` + `preworkoutSyncSeq`-Race-Guard).
-- `src/features/planner/planRepo.ts` (`savePlanRevision`, `syncAutoShiftIfNeeded`, `undoAutoShift`, `applySpontaneousRestDay`, `pullForwardOnRestDay`, `createOneOffSwapOverride`) & `src/features/workouts/workoutRepo.ts` (`startSessionFromTemplate`, `completeSession`, `discardSession`): Lazy `import('@/features/reminders/reminderService')` zur zyklusfreien Preworkout-Resynchronisation.
+### Isolierte `'widget'`-Layouts (`src/widgets/`)
+- **Ernährung:** `FitpingiNutritionWidget.ios.tsx` (`@expo/ui/swift-ui`, `containerBackground(..., 'widget')`, `widgetURL`, `monospacedDigit`, `systemSmall`/`systemMedium`), `FitpingiNutritionWidget.android.tsx` (`@expo/ui/jetpack-compose`, `LinearProgressIndicator`, `openURL`), `FitpingiNutritionWidget.ts` (Web-/Node-Stub).
+- **Training heute:** `FitpingiTrainingWidget.ios.tsx`, `FitpingiTrainingWidget.android.tsx`, `FitpingiTrainingWidget.ts`.
+- **iOS Live Activity / Dynamic Island:** `WorkoutLiveActivity.ios.tsx` (`createLiveActivity`, Lock-Screen `banner`, `compactLeading`, `compactTrailing`, `minimal`, `expandedLeading`, `expandedTrailing`, `expandedBottom`, nativer `Text` + `ProgressView` `timerInterval`/`countsDown` ohne Polling/Push) + `WorkoutLiveActivity.ts`.
+- **Android Ongoing Notification:** `WorkoutOngoingNotification.android.tsx` (`createCustomNotification`, `collapsed` & `expanded` Glance-Layout, `ongoing: true`, `alertOnlyOnce: true`, `openURL('fitpingi://workout/active')`) + `WorkoutOngoingNotification.ts`.
 
-### UI & Navigation (`app/`, `src/components/ui/`)
-- `src/components/ui/WorkoutShareCard.tsx` (+ Re-Export in `src/components/ui/index.ts`): Monochrom+Akzent-Card (`FITPINGI`, Datum, Dauer, Titel, 4-Metrik-Grid inkl. **Trainings-Streak** mit `Flame`, bis zu 5 Übungen + PR-Badges).
-- `app/workout/summary/[sessionId].tsx`: Lädt `getStreakSnapshot`, rendert `<ViewShot options={{ format: 'png', quality: 1, result: 'tmpfile' }}><WorkoutShareCard /></ViewShot>` und teilt via `expo-sharing` mit `Share.share`-Text-Fallback.
-- `app/_layout.tsx`: Route `reminders/index` registriert, `configureReminderNotifications()` beim Start, Foreground- & Cold-Start-Listener für `"Genommen"`-Action nach `infraReady`.
-- `app/reminders/index.tsx`: Preworkout-Schalter (`Aus`/`Ein`), Vorlaufzeit-Chips (`15`/`30`/`45`/`60 Min.`), Live-Vorschau (oder Link zu `/plan/editor`), Supplement-CRUD (`BottomSheetShell` + `BottomSheetTextInput`, Validierung, *„Genommen“*-Toggle, Pause/Aktiv, Löschen) sowie `StatusBanner` für explizit verschobene Trink-Erinnerungen.
-- `app/(tabs)/index.tsx`: **Streaks-Karte** (Training `Flame` + Ernährung `Utensils`, `monoHero`, Bestwert, Status-Badges inkl. *„Rest Day geschützt“*) und kompakte **Supplements heute**-Karte bei aktiven Supplements.
-- `app/(tabs)/settings.tsx`: Navigationszeile *„Erinnerungen“* (`Bell`) → `/reminders`.
+### Bridges & Lebenszyklus-Hooks (`src/features/widgets/` & Repos)
+- `src/features/widgets/widgetBridge.ts`: `syncNutritionWidget`, `syncTrainingWidget`, `syncAllWidgets`, `clearWidgetsOnSignOut`.
+- `src/features/widgets/liveWorkoutBridge.ts`: `syncActiveWorkoutLiveSurface` (re-attached an laufende iOS-Instanzen via `getInstances()`), `syncActiveWorkoutLiveSurfaceForUser`, `endActiveWorkoutLiveSurface`.
+- Lazy `import()`-Hooks in `nutritionRepo.ts`, `profileRepo.ts`, `planRepo.ts`, `workoutRepo.ts` (inkl. 300 ms Debounce bei schnellen `kg`/`Wdh`-Eingaben), `ThemeProvider.tsx` (`hueAngle`-Wechsel), `accountActions.ts` (Cleanup bei Logout/Reset/Delete) und `app/(tabs)/index.tsx` (Focus-Sync für `04:00`-Tageswechsel).
 
-### Unit-Tests (`tests/unit/` — **16 Testdateien, 138 Unit-Tests**)
-- Neu: `tests/unit/streaks.test.ts` (12 Tests), `tests/unit/reminders.test.ts` (8 Tests).
-- Aktualisiert: `tests/unit/syncEngine.test.ts` (`getSupplementRemindersJson` & `getPreworkoutNotificationIdsJson` im `@/storage/mmkv`-Mock ergänzt).
+### Unit-Tests (`tests/unit/` — **17 Testdateien, 148 Unit-Tests**)
+- Neu: `tests/unit/widgetSnapshots.test.ts` (10 Tests für Ernährung, Training, Muskel-Deduplizierung, `L | R`-Live-Activity, alle 4 Lastmodi, Timer-Ablauf & Android-Ongoing-Text).
 
 ---
 
-## 3. Verifizierte Prüfergebnisse (Phase 2.1)
+## 3. Verifizierte Prüfergebnisse (Phase 2.2)
 
 - `npx tsc --noEmit` → **Exit `0`** (0 Fehler)
 - `npx expo lint` → **Exit `0`** (0 Fehler, 0 Warnungen)
 - `npx eslint tests/unit/*.test.ts` → **Exit `0`** (0 Fehler, 0 Warnungen)
-- `TZ=Europe/Berlin npx vitest run` → **Exit `0`** (`16 passed (16)`, `138 passed (138)`, `2.51s`)
-- `TZ=UTC npx vitest run` → **Exit `0`** (`16 passed (16)`, `138 passed (138)`, `2.30s`)
+- `TZ=Europe/Berlin npx vitest run` → **Exit `0`** (`17 passed (17)`, `148 passed (148)`, `3.20s`)
+- `TZ=UTC npx vitest run` → **Exit `0`** (`17 passed (17)`, `148 passed (148)`, `2.56s`)
 - `npx drizzle-kit check` → **Exit `0`** (`Everything's fine`)
 - `npx expo-doctor` → **Exit `0`** (`20/20 checks passed. No issues detected!`)
+- `npx expo config --type introspect` → App Group `group.com.fitpingi.app` aktiv, kein `aps-environment`
 - Anti-Slop-Grep (`app/`, `src/components/`) → **`CLEAN_UI_ANTI_SLOP`**
-- Scope-Grep (`app/`, `src/`) → keine Secrets/Phase-3-Implementierung (nur Kommentar in `src/db/schema.ts:731`)
-- iOS-Metro-Bundle-Dry-Run (`npx expo export --platform ios`) → **Exit `0`** (`4617 modules`, `60` Assets, Hermes `10MB`, `/tmp/fitpingi-ios-export` bereinigt)
+- iOS-Metro-Bundle-Dry-Run (`npx expo export --platform ios`) → **Exit `0`** (`4624 modules`, Hermes `10MB`)
+- Android-Metro-Bundle-Dry-Run (`npx expo export --platform android`) → **Exit `0`** (`4719 modules`, Hermes `10MB`)
 
 ---
 
-## 4. Offene Schritte (Phase 2.2 & Geräte-/Deployment-Tests)
+## 4. Offene Schritte
 
-- **Entscheidung / nächstes Gate:** Commit & Push von `feat/phase2-1-streaks-sharing-reminders` sowie Freigabe für **Phase 2.2** (iOS Live Activity / Dynamic Island, Android Ongoing Notification, Homescreen-Widgets WidgetKit/Glance + App Groups / SharedPreferences Bridge).
-- **Geräte- & Deployment-Tests:** Nativen iOS-/Android-Dev-Build prüfen (insb. `ViewShot`-PNG-Export, Notification-Action *„Genommen“* bei geschlossener App, `DAILY`/`DATE`-Trigger, `CameraView`, `L | R`-Split, Lockscreen-Timer) sowie Supabase `0001`–`0003` + `parse-food` Edge Function + `GEMINI_API_KEY` (Paid Tier) deployen.
+- **Entscheidung / nächstes Gate:** Commit & Push von `feat/phase2-2-live-activity-widgets` (optional Merge in `main`), anschließend Entscheidung zwischen lokalem Geräte-/Simulator-Test (`npx expo prebuild --clean` + `npm run ios` / `npm run android`) oder Startplanung für **Phase 3**.
+- **Wichtig beim nächsten nativen Build:** Da `expo-widgets` ein neues natives Extension-Target (iOS Widget Extension + App Group / Android Glance Provider) ergänzt, ist auf dem MacBook einmalig ein frischer Native-Prebuild (`npx expo prebuild --clean` bzw. `npm run ios`) nötig.

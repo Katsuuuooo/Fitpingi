@@ -15,8 +15,10 @@ import { Platform, useColorScheme } from 'react-native';
 import {
   getHueAngle,
   getThemePreference,
+  MMKV_KEYS,
   setHueAngle as persistHueAngle,
   setThemePreference as persistThemePreference,
+  userStateStorage,
   type ThemePreference,
 } from '../storage/mmkv';
 import { DEFAULT_HUE_ANGLE, type ColorMode } from './hueEngine';
@@ -75,15 +77,33 @@ export function ThemeProvider({ children }: ThemeProviderProps) {
     }
   }, [isDark, tokens.canvas]);
 
-  const setHueAngle = useCallback((nextHue: number) => {
-    const normalized = persistHueAngle(nextHue);
-    setHueAngleState(normalized);
+  const syncWidgetAccent = useCallback(() => {
+    const activeUserId = userStateStorage.getString(
+      MMKV_KEYS.userState.activeUserId,
+    );
+    if (!activeUserId) return;
+    void import('@/features/widgets/widgetBridge')
+      .then((mod) => mod.syncAllWidgets(activeUserId))
+      .catch(() => undefined);
+    void import('@/features/widgets/liveWorkoutBridge')
+      .then((mod) => mod.syncActiveWorkoutLiveSurfaceForUser(activeUserId))
+      .catch(() => undefined);
   }, []);
+
+  const setHueAngle = useCallback(
+    (nextHue: number) => {
+      const normalized = persistHueAngle(nextHue);
+      setHueAngleState(normalized);
+      syncWidgetAccent();
+    },
+    [syncWidgetAccent],
+  );
 
   const resetHueAngle = useCallback(() => {
     const normalized = persistHueAngle(DEFAULT_HUE_ANGLE);
     setHueAngleState(normalized);
-  }, []);
+    syncWidgetAccent();
+  }, [syncWidgetAccent]);
 
   const setThemePreference = useCallback((nextPreference: ThemePreference) => {
     persistThemePreference(nextPreference);

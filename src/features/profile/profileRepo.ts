@@ -440,6 +440,10 @@ export async function saveProfileGoals(
       structural: true,
     });
 
+    void import('@/features/widgets/widgetBridge')
+      .then((mod) => mod.syncNutritionWidget(userId))
+      .catch(() => undefined);
+
     return record;
   });
 }

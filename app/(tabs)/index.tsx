@@ -296,6 +296,14 @@ export default function TodayScreen() {
             setActiveSession(session);
             setStreakSnapshot(streak);
             applyResolvedPlan(loadedPlan, todayIso);
+            void import('@/features/widgets/widgetBridge')
+              .then((mod) => mod.syncAllWidgets(userId, todayIso))
+              .catch(() => undefined);
+            if (session) {
+              void import('@/features/widgets/liveWorkoutBridge')
+                .then((mod) => mod.syncActiveWorkoutLiveSurface(session))
+                .catch(() => undefined);
+            }
           }
         } catch {
           // Keep prior view state if local read fails transiently.

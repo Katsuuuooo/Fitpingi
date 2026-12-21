@@ -34,6 +34,9 @@ function reschedulePreworkoutInBackground(userId: string): void {
   void import('@/features/reminders/reminderService')
     .then((mod) => mod.syncPreworkoutReminders(userId))
     .catch(() => undefined);
+  void import('@/features/widgets/widgetBridge')
+    .then((mod) => mod.syncTrainingWidget(userId))
+    .catch(() => undefined);
 }
 
 export interface ActivePlanSummary {
