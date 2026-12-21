@@ -6,7 +6,37 @@
 -- `(select auth.uid()) = user_id`. Friends NEVER read private core tables.
 -- All friend access goes exclusively through explicit opt-in projection tables.
 
--- 1. Helper: fast symmetric friendship check (accepted only)
+-- 1. Social Profiles (handle, invite_code, explicit opt-in sharing flags — ALL OFF by default)
+CREATE TABLE IF NOT EXISTS public.social_profiles (
+  user_id uuid PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
+  handle text NOT NULL UNIQUE CHECK (handle ~ '^[a-z0-9_]{3,24}$'),
+  display_name text NOT NULL CHECK (char_length(trim(display_name)) BETWEEN 1 AND 60),
+  invite_code text NOT NULL UNIQUE CHECK (invite_code ~ '^[A-Za-z0-9_-]{8,32}$'),
+  share_live_workout_default boolean NOT NULL DEFAULT false,
+  share_macros_enabled boolean NOT NULL DEFAULT false,
+  share_activity_enabled boolean NOT NULL DEFAULT false,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+-- 2. Friendships (symmetric uniqueness across requester/addressee pair)
+CREATE TABLE IF NOT EXISTS public.friendships (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  requester_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  addressee_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  status text NOT NULL CHECK (status IN ('pending', 'accepted', 'blocked')),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CHECK (requester_id <> addressee_id)
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS uq_friendships_pair
+  ON public.friendships (LEAST(requester_id, addressee_id), GREATEST(requester_id, addressee_id));
+
+CREATE INDEX IF NOT EXISTS idx_friendships_requester ON public.friendships (requester_id, status);
+CREATE INDEX IF NOT EXISTS idx_friendships_addressee ON public.friendships (addressee_id, status);
+
+-- 3. Helper: fast symmetric friendship check (accepted only)
 CREATE OR REPLACE FUNCTION public.are_accepted_friends(p_a uuid, p_b uuid)
 RETURNS boolean
 LANGUAGE sql
@@ -27,36 +57,6 @@ $$;
 
 REVOKE ALL ON FUNCTION public.are_accepted_friends(uuid, uuid) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.are_accepted_friends(uuid, uuid) TO authenticated;
-
--- 2. Social Profiles (handle, invite_code, explicit opt-in sharing flags — ALL OFF by default)
-CREATE TABLE IF NOT EXISTS public.social_profiles (
-  user_id uuid PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
-  handle text NOT NULL UNIQUE CHECK (handle ~ '^[a-z0-9_]{3,24}$'),
-  display_name text NOT NULL CHECK (char_length(trim(display_name)) BETWEEN 1 AND 60),
-  invite_code text NOT NULL UNIQUE CHECK (invite_code ~ '^[A-Za-z0-9_-]{8,32}$'),
-  share_live_workout_default boolean NOT NULL DEFAULT false,
-  share_macros_enabled boolean NOT NULL DEFAULT false,
-  share_activity_enabled boolean NOT NULL DEFAULT false,
-  created_at timestamptz NOT NULL DEFAULT now(),
-  updated_at timestamptz NOT NULL DEFAULT now()
-);
-
--- 3. Friendships (symmetric uniqueness across requester/addressee pair)
-CREATE TABLE IF NOT EXISTS public.friendships (
-  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  requester_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
-  addressee_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
-  status text NOT NULL CHECK (status IN ('pending', 'accepted', 'blocked')),
-  created_at timestamptz NOT NULL DEFAULT now(),
-  updated_at timestamptz NOT NULL DEFAULT now(),
-  CHECK (requester_id <> addressee_id)
-);
-
-CREATE UNIQUE INDEX IF NOT EXISTS uq_friendships_pair
-  ON public.friendships (LEAST(requester_id, addressee_id), GREATEST(requester_id, addressee_id));
-
-CREATE INDEX IF NOT EXISTS idx_friendships_requester ON public.friendships (requester_id, status);
-CREATE INDEX IF NOT EXISTS idx_friendships_addressee ON public.friendships (addressee_id, status);
 
 -- 4. Shared Daily Summaries (opt-in macro & workout completion projection)
 CREATE TABLE IF NOT EXISTS public.shared_daily_summaries (
