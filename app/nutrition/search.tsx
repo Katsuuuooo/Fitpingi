@@ -1,4 +1,3 @@
-import { BottomSheetTextInput, type BottomSheetModal } from '@gorhom/bottom-sheet';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import {
   AlertTriangle,
@@ -23,8 +22,10 @@ import {
 import {
   ActionButton,
   BottomSheetShell,
+  BottomSheetTextInput,
   SegmentedSwitch,
   StatusBanner,
+  type BottomSheetModalHandle as BottomSheetModal,
   type SegmentedOption,
 } from '@/components/ui';
 import { seedFoodsForUser } from '@/db/seed/seedFoods';

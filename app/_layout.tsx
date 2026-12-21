@@ -9,7 +9,6 @@ import {
   GeistMono_500Medium,
   GeistMono_600SemiBold,
 } from '@expo-google-fonts/geist-mono';
-import { BottomSheetModalProvider } from '@gorhom/bottom-sheet';
 import { useFonts } from 'expo-font';
 import * as Notifications from 'expo-notifications';
 import { Stack, useRouter, useSegments } from 'expo-router';
@@ -24,11 +23,16 @@ import { ActionButton, StatusBanner } from '@/components/ui';
 import { initializeDatabase } from '@/db/client';
 import { seedExercisesIfNeeded } from '@/db/seed/seedExercises';
 import { AuthProvider, useAuth } from '@/features/auth/AuthProvider';
+import { getProfile } from '@/features/profile/profileRepo';
 import {
   configureReminderNotifications,
   handleNotificationResponse,
 } from '@/features/reminders/reminderService';
-import { initAuthStorage } from '@/storage/mmkv';
+import {
+  hasFinishedOnboarding,
+  initAuthStorage,
+  markOnboardingFinished,
+} from '@/storage/mmkv';
 import { spacing } from '@/theme/tokens';
 import { ThemeProvider, useTheme } from '@/theme/ThemeProvider';
 import { FONT_FAMILY, typography } from '@/theme/typography';
@@ -76,7 +80,7 @@ function BootLoadingScreen() {
 }
 
 function RootNavigator() {
-  const { isAuthenticated, isLoading } = useAuth();
+  const { isAuthenticated, isLoading, userId } = useAuth();
   const { tokens } = useTheme();
   const segments = useSegments();
   const router = useRouter();
@@ -87,12 +91,36 @@ function RootNavigator() {
     }
 
     const inAuthGroup = segments[0] === '(auth)';
+    const inOnboarding = segments[0] === 'onboarding';
     if (!isAuthenticated && !inAuthGroup) {
       router.replace('/(auth)/login');
-    } else if (isAuthenticated && inAuthGroup) {
+      return;
+    }
+
+    if (isAuthenticated && inAuthGroup) {
+      if (userId && !hasFinishedOnboarding(userId)) {
+        void getProfile(userId)
+          .then((profile) => {
+            if (profile?.calorieTargetKcal && profile.calorieTargetKcal > 0) {
+              markOnboardingFinished(userId);
+              router.replace('/(tabs)');
+            } else {
+              router.replace('/onboarding');
+            }
+          })
+          .catch(() => {
+            router.replace('/onboarding');
+          });
+      } else {
+        router.replace('/(tabs)');
+      }
+      return;
+    }
+
+    if (isAuthenticated && inOnboarding && userId && hasFinishedOnboarding(userId)) {
       router.replace('/(tabs)');
     }
-  }, [isAuthenticated, isLoading, router, segments]);
+  }, [isAuthenticated, isLoading, router, segments, userId]);
 
   if (isLoading) {
     return <BootLoadingScreen />;
@@ -113,6 +141,7 @@ function RootNavigator() {
       }}
     >
       <Stack.Screen name="(auth)/login" options={{ headerShown: false }} />
+      <Stack.Screen name="onboarding" options={{ headerShown: false }} />
       <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
       <Stack.Screen
         name="profile/goals"
@@ -303,19 +332,17 @@ export default function RootLayout() {
     <SafeAreaProvider>
       <GestureHandlerRootView style={styles.root}>
         <KeyboardProvider>
-          <BottomSheetModalProvider>
-            <ThemeProvider>
-              {initError !== null ? (
-                <BootErrorScreen message={initError} onRetry={handleRetry} />
-              ) : !fontsReady || !infraReady ? (
-                <BootLoadingScreen />
-              ) : (
-                <AuthProvider>
-                  <RootNavigator />
-                </AuthProvider>
-              )}
-            </ThemeProvider>
-          </BottomSheetModalProvider>
+          <ThemeProvider>
+            {initError !== null ? (
+              <BootErrorScreen message={initError} onRetry={handleRetry} />
+            ) : !fontsReady || !infraReady ? (
+              <BootLoadingScreen />
+            ) : (
+              <AuthProvider>
+                <RootNavigator />
+              </AuthProvider>
+            )}
+          </ThemeProvider>
         </KeyboardProvider>
       </GestureHandlerRootView>
     </SafeAreaProvider>

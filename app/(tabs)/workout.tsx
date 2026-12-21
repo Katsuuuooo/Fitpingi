@@ -1,4 +1,3 @@
-import { BottomSheetModal, BottomSheetTextInput } from '@gorhom/bottom-sheet';
 import { useFocusEffect, useRouter } from 'expo-router';
 import {
   ChevronRight,
@@ -21,9 +20,11 @@ import {
 import {
   ActionButton,
   BottomSheetShell,
+  BottomSheetTextInput,
   HairlineCard,
   MuscleChip,
   StatusBanner,
+  type BottomSheetModalHandle as BottomSheetModal,
 } from '@/components/ui';
 import { MUSCLE_LABELS_DE } from '@/domain/muscles';
 import { formatRestDuration } from '@/domain/workouts/prAndVolume';

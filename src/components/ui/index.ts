@@ -17,6 +17,8 @@ export {
 } from './BilateralSetRow';
 export {
   BottomSheetShell,
+  BottomSheetTextInput,
+  type BottomSheetModalHandle,
   type BottomSheetShellProps,
 } from './BottomSheetShell';
 export {

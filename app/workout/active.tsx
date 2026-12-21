@@ -1,4 +1,3 @@
-import { BottomSheetModal } from '@gorhom/bottom-sheet';
 import * as Haptics from 'expo-haptics';
 import { useFocusEffect, useRouter } from 'expo-router';
 import {
@@ -40,6 +39,7 @@ import {
   SegmentedSwitch,
   SplitSetRow,
   StickyRestTimer,
+  type BottomSheetModalHandle as BottomSheetModal,
 } from '@/components/ui';
 import type { LoadMode, SetType, SideMode, TimerKind } from '@/db/schema';
 import { MUSCLE_LABELS_DE } from '@/domain/muscles';

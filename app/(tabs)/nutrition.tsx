@@ -1,4 +1,3 @@
-import { BottomSheetTextInput, type BottomSheetModal } from '@gorhom/bottom-sheet';
 import { useFocusEffect, useRouter } from 'expo-router';
 import {
   AlertTriangle,
@@ -23,8 +22,10 @@ import {
 import {
   ActionButton,
   BottomSheetShell,
+  BottomSheetTextInput,
   HairlineCard,
   StatusBanner,
+  type BottomSheetModalHandle as BottomSheetModal,
 } from '@/components/ui';
 import { seedFoodsForUser } from '@/db/seed/seedFoods';
 import { getCurrentLogicalDate } from '@/domain/date/logicalDate';

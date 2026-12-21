@@ -29,6 +29,7 @@ export const MMKV_KEYS = {
     preworkoutNotificationIdsJson: 'preworkoutNotificationIdsJson',
     socialPrivacyJson: 'socialPrivacyJson',
     activeLiveShareSessionId: 'activeLiveShareSessionId',
+    onboardingDoneUserIdsJson: 'onboardingDoneUserIdsJson',
   },
 } as const;
 

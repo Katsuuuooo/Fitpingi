@@ -1,4 +1,3 @@
-import { BottomSheetModal } from '@gorhom/bottom-sheet';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { Info, Plus, Search, X } from 'lucide-react-native';
 import React, { useCallback, useRef, useState } from 'react';
@@ -18,6 +17,7 @@ import {
   ExerciseMediaStage,
   LoadModeBadge,
   MuscleChip,
+  type BottomSheetModalHandle as BottomSheetModal,
 } from '@/components/ui';
 import {
   MUSCLE_GROUPS_15,

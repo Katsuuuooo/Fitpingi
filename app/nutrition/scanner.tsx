@@ -1,4 +1,3 @@
-import { BottomSheetTextInput, type BottomSheetModal } from '@gorhom/bottom-sheet';
 import {
   CameraView,
   useCameraPermissions,
@@ -25,9 +24,11 @@ import {
 import {
   ActionButton,
   BottomSheetShell,
+  BottomSheetTextInput,
   HairlineCard,
   SegmentedSwitch,
   StatusBanner,
+  type BottomSheetModalHandle as BottomSheetModal,
   type SegmentedOption,
 } from '@/components/ui';
 import {

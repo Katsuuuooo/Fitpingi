@@ -1,4 +1,3 @@
-import { BottomSheetTextInput, type BottomSheetModal } from '@gorhom/bottom-sheet';
 import { useFocusEffect, useRouter } from 'expo-router';
 import {
   AlertTriangle,
@@ -17,9 +16,11 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import {
   ActionButton,
   BottomSheetShell,
+  BottomSheetTextInput,
   HairlineCard,
   SegmentedSwitch,
   StatusBanner,
+  type BottomSheetModalHandle as BottomSheetModal,
   type SegmentedOption,
 } from '@/components/ui';
 import { getCurrentLogicalDate } from '@/domain/date/logicalDate';

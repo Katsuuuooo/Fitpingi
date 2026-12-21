@@ -1,4 +1,3 @@
-import type { BottomSheetModal } from '@gorhom/bottom-sheet';
 import { useFocusEffect, useRouter } from 'expo-router';
 import {
   AlertTriangle,
@@ -31,6 +30,7 @@ import {
   HairlineCard,
   SegmentedSwitch,
   StatusBanner,
+  type BottomSheetModalHandle as BottomSheetModal,
 } from '@/components/ui';
 import { getCurrentLogicalDate } from '@/domain/date/logicalDate';
 import {

@@ -483,3 +483,30 @@ export function setActiveLiveShareSessionId(sessionId: string | null): void {
     userStateStorage.remove(MMKV_KEYS.userState.activeLiveShareSessionId);
   }
 }
+
+export function hasFinishedOnboarding(userId: string): boolean {
+  if (!userId) return true;
+  const list = readJsonOrFallback<unknown>(
+    MMKV_KEYS.userState.onboardingDoneUserIdsJson,
+    [],
+  );
+  return Array.isArray(list) && list.includes(userId);
+}
+
+export function markOnboardingFinished(userId: string): void {
+  if (!userId) return;
+  const list = readJsonOrFallback<unknown>(
+    MMKV_KEYS.userState.onboardingDoneUserIdsJson,
+    [],
+  );
+  const existing = Array.isArray(list)
+    ? list.filter((item): item is string => typeof item === 'string')
+    : [];
+  if (!existing.includes(userId)) {
+    userStateStorage.set(
+      MMKV_KEYS.userState.onboardingDoneUserIdsJson,
+      JSON.stringify([...existing, userId]),
+    );
+  }
+}
+
