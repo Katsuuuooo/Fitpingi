@@ -1,4 +1,5 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import Constants from 'expo-constants';
 
 import { supabaseAuthStorageAdapter } from '../storage/mmkv';
 
@@ -7,11 +8,27 @@ let cachedConfigKey: string | null = null;
 
 function readSupabaseConfig(): { url: string; anonKey: string } | null {
   // Use direct static property access so Expo/Metro can inline EXPO_PUBLIC_* values.
-  const rawUrl = process.env.EXPO_PUBLIC_SUPABASE_URL;
-  const rawAnonKey = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY;
+  const rawEnvUrl = process.env.EXPO_PUBLIC_SUPABASE_URL;
+  const rawEnvAnonKey = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY;
 
-  const url = typeof rawUrl === 'string' ? rawUrl.trim() : '';
-  const anonKey = typeof rawAnonKey === 'string' ? rawAnonKey.trim() : '';
+  const extra = Constants.expoConfig?.extra as
+    | { supabaseUrl?: unknown; supabaseAnonKey?: unknown }
+    | undefined;
+  const rawExtraUrl = extra?.supabaseUrl;
+  const rawExtraAnonKey = extra?.supabaseAnonKey;
+
+  const url =
+    typeof rawEnvUrl === 'string' && rawEnvUrl.trim().length > 0
+      ? rawEnvUrl.trim()
+      : typeof rawExtraUrl === 'string'
+        ? rawExtraUrl.trim()
+        : '';
+  const anonKey =
+    typeof rawEnvAnonKey === 'string' && rawEnvAnonKey.trim().length > 0
+      ? rawEnvAnonKey.trim()
+      : typeof rawExtraAnonKey === 'string'
+        ? rawExtraAnonKey.trim()
+        : '';
 
   if (!url || !anonKey) {
     return null;
