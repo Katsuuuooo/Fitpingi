@@ -8,7 +8,10 @@
     "userInterfaceStyle": "automatic",
     "ios": {
       "bundleIdentifier": "com.fitpingi.app",
-      "supportsTablet": false
+      "supportsTablet": false,
+      "config": {
+        "usesNonExemptEncryption": false
+      }
     },
     "android": {
       "package": "com.fitpingi.app"
@@ -84,7 +87,10 @@
               "displayName": "Ernährung",
               "description": "Verbleibende Kalorien und Makro-Fortschritt (04:00-Tagesgrenze).",
               "ios": {
-                "supportedFamilies": ["systemSmall", "systemMedium"],
+                "supportedFamilies": [
+                  "systemSmall",
+                  "systemMedium"
+                ],
                 "initialLayout": "src/widgets/FitpingiNutritionWidget.ios.tsx"
               },
               "android": {
@@ -101,7 +107,10 @@
               "displayName": "Training heute",
               "description": "Heutiges geplantes Workout aus deinem dynamischen Trainingsplan.",
               "ios": {
-                "supportedFamilies": ["systemSmall", "systemMedium"],
+                "supportedFamilies": [
+                  "systemSmall",
+                  "systemMedium"
+                ],
                 "initialLayout": "src/widgets/FitpingiTrainingWidget.ios.tsx"
               },
               "android": {
