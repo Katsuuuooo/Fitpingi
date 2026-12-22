@@ -9,8 +9,8 @@
     "ios": {
       "bundleIdentifier": "com.fitpingi.app",
       "supportsTablet": false,
-      "config": {
-        "usesNonExemptEncryption": false
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false
       }
     },
     "android": {
@@ -125,6 +125,39 @@
           ]
         }
       ]
-    ]
+    ],
+    "extra": {
+      "supabaseUrl": "",
+      "supabaseAnonKey": "",
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "expo-navigation-bar": {
+        "enforceContrast": false
+      },
+      "eas": {
+        "build": {
+          "experimental": {
+            "ios": {
+              "appExtensions": [
+                {
+                  "targetName": "ExpoWidgetsTarget",
+                  "bundleIdentifier": "com.fitpingi.app.ExpoWidgetsTarget",
+                  "entitlements": {
+                    "com.apple.security.application-groups": [
+                      "group.com.fitpingi.app"
+                    ]
+                  }
+                }
+              ]
+            }
+          }
+        },
+        "projectId": "660a3d70-7386-4cbc-80de-1d9f7766d7d2"
+      }
+    },
+    "owner": "katsuuuoo"
   }
 }
