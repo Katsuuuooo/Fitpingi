@@ -44,6 +44,14 @@ export {
   type HairlineCardProps,
 } from './HairlineCard';
 export {
+  LoadModeSelector,
+  getLoadModeCategory,
+  isBodyweightLoadMode,
+  type BodyweightLoadSubMode,
+  type LoadModeCategory,
+  type LoadModeSelectorProps,
+} from './LoadModeSelector';
+export {
   MuscleHeatmap,
   MuscleSilhouette,
   type MuscleGroup,
