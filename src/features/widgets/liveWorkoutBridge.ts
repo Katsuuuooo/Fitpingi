@@ -1,15 +1,27 @@
+import { Directory, File } from 'expo-file-system';
+import { widgetsDirectory } from 'expo-widgets';
 import { Platform } from 'react-native';
 
 import {
   buildAndroidOngoingNotificationCopy,
   buildWorkoutLiveActivitySnapshot,
+  resolveFocusedLiveExercise,
   type WorkoutLiveActivityProps,
 } from '@/domain/widgets/widgetSnapshots';
 import {
   getActiveSession,
   type ActiveSessionDetail,
 } from '@/features/workouts/workoutRepo';
-import { getHueAngle } from '@/storage/mmkv';
+import {
+  getCachedMediaUri,
+  resolveOrCacheMedia,
+} from '@/providers/exercise/exerciseMediaCache';
+import { resolveExerciseMedia } from '@/providers/exercise/exerciseMediaResolver';
+import {
+  getExerciseMediaSource,
+  getHueAngle,
+  isSessionPendingStart,
+} from '@/storage/mmkv';
 import WorkoutLiveActivity from '@/widgets/WorkoutLiveActivity';
 import WorkoutOngoingNotification from '@/widgets/WorkoutOngoingNotification';
 
@@ -17,6 +29,51 @@ const ACTIVE_WORKOUT_DEEP_LINK = 'fitpingi://workout/active';
 const ANDROID_ONGOING_NOTIFICATION_ID = 'fitpingi-active-workout';
 
 let liveSurfaceSyncSeq = 0;
+
+/**
+ * Copies the focused exercise's thumbnail into the iOS App Group `ExpoWidgets`
+ * container so the Live Activity extension can read it synchronously via `uiImage`.
+ */
+async function prepareLiveActivityExerciseImage(
+  catalogExerciseId: string | null,
+  fallbackGifUrl: string | null,
+): Promise<string | null> {
+  if (Platform.OS !== 'ios' || !widgetsDirectory || !catalogExerciseId) {
+    return null;
+  }
+  try {
+    const resolved = resolveExerciseMedia(
+      catalogExerciseId,
+      fallbackGifUrl,
+      getExerciseMediaSource(),
+    );
+    if (!resolved.thumbnailCacheKey) {
+      return null;
+    }
+    const localUri =
+      getCachedMediaUri(resolved.thumbnailCacheKey) ??
+      (await resolveOrCacheMedia(
+        resolved.thumbnailCacheKey,
+        resolved.thumbnailUrl,
+      ));
+    if (!localUri) {
+      return null;
+    }
+    const safeName = `live_ex_${resolved.thumbnailCacheKey.replace(/[^a-zA-Z0-9._-]/g, '')}`;
+    const targetDir = new Directory(widgetsDirectory);
+    if (!targetDir.exists) {
+      targetDir.create({ intermediates: true, idempotent: true });
+    }
+    const targetFile = new File(targetDir, safeName);
+    if (!targetFile.exists || targetFile.size === 0) {
+      const srcFile = new File(localUri);
+      srcFile.copy(targetFile);
+    }
+    return targetFile.exists && targetFile.size > 0 ? targetFile.uri : null;
+  } catch {
+    return null;
+  }
+}
 
 /**
  * Updates (or starts) the iOS ActivityKit Live Activity / Dynamic Island or
@@ -28,14 +85,34 @@ export async function syncActiveWorkoutLiveSurface(
 ): Promise<void> {
   const seq = (liveSurfaceSyncSeq += 1);
 
-  if (!session || session.status !== 'in_progress') {
+  if (
+    !session ||
+    session.status !== 'in_progress' ||
+    isSessionPendingStart(session.id)
+  ) {
     await endActiveWorkoutLiveSurface();
+    return;
+  }
+
+  const focusedExercise = resolveFocusedLiveExercise(session.exercises);
+  const exerciseImageUri = focusedExercise
+    ? await prepareLiveActivityExerciseImage(
+        focusedExercise.exerciseSource === 'catalog'
+          ? focusedExercise.catalogExerciseId
+          : null,
+        focusedExercise.gifUrl,
+      )
+    : null;
+
+  if (seq !== liveSurfaceSyncSeq) {
     return;
   }
 
   const props: WorkoutLiveActivityProps = buildWorkoutLiveActivitySnapshot({
     sessionId: session.id,
     workoutTitle: session.title,
+    workoutStartedAtMs: session.startedAt,
+    exerciseImageUri,
     timerKind: session.timerKind,
     timerEndsAtMs: session.timerEndsAtMs,
     timerTotalSeconds: session.timerTotalSeconds,
@@ -51,6 +128,7 @@ export async function syncActiveWorkoutLiveSurface(
         weightKg: s.weightKg,
         reps: s.reps,
         isCompleted: s.isCompleted,
+        prior: s.prior ? { weightKg: s.prior.weightKg, reps: s.prior.reps } : null,
       })),
     })),
     nowMs,

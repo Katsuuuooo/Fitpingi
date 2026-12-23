@@ -6,6 +6,7 @@ import {
   Platform,
   ScrollView,
   StyleSheet,
+  Switch,
   Text,
   TextInput,
   View,
@@ -57,6 +58,7 @@ export default function CreateExerciseScreen() {
   const [loadMode, setLoadMode] = useState<LoadMode>('external_weight');
   const [sideMode, setSideMode] = useState<SideMode>('bilateral');
   const [couplingMode, setCouplingMode] = useState<CouplingMode>('both');
+  const [shareWithCommunity, setShareWithCommunity] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -97,6 +99,7 @@ export default function CreateExerciseScreen() {
         defaultSideMode: sideMode,
         defaultCouplingMode: couplingMode,
         notes: notes || null,
+        shareWithCommunity,
       });
       router.back();
     } catch (err) {
@@ -272,6 +275,29 @@ export default function CreateExerciseScreen() {
           </View>
         </HairlineCard>
 
+        <HairlineCard>
+          <View style={styles.shareRow}>
+            <View style={styles.shareTextCol}>
+              <Text style={[styles.label, { color: tokens.ink }]}>
+                Mit allen teilen
+              </Text>
+              <Text style={[styles.shareHint, { color: tokens.inkSecondary }]}>
+                Andere Fitpingi-Nutzer können diese Übung ebenfalls finden und
+                nutzen.
+              </Text>
+            </View>
+            <Switch
+              value={shareWithCommunity}
+              onValueChange={setShareWithCommunity}
+              accessibilityLabel="Übung mit allen Nutzern teilen"
+              trackColor={{
+                false: tokens.hairlineStrong,
+                true: tokens.accent.accentFill,
+              }}
+            />
+          </View>
+        </HairlineCard>
+
         <ActionButton
           variant="primary"
           label="Eigene Übung speichern"
@@ -315,5 +341,18 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 6,
+  },
+  shareRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+  },
+  shareTextCol: {
+    flex: 1,
+    gap: 2,
+  },
+  shareHint: {
+    ...typography.caption,
   },
 });

@@ -64,9 +64,16 @@ export async function seedExercisesIntoSqlite(
   const catalogStats = await executor.getFirstAsync<{
     cnt: number;
     min_ver: number | null;
-  }>('SELECT COUNT(*) AS cnt, MIN(catalog_version) AS min_ver FROM exercise_catalog');
+  }>(
+    'SELECT COUNT(*) AS cnt, MIN(catalog_version) AS min_ver FROM exercise_catalog WHERE provider = ?',
+    snapshot.providerId,
+  );
   const translationStats = await executor.getFirstAsync<{ cnt: number }>(
-    'SELECT COUNT(*) AS cnt FROM exercise_translations_de',
+    `SELECT COUNT(*) AS cnt
+     FROM exercise_translations_de t
+     INNER JOIN exercise_catalog c ON c.id = t.exercise_id
+     WHERE c.provider = ?`,
+    snapshot.providerId,
   );
 
   const existingCatalog = Number(catalogStats?.cnt ?? 0);
@@ -87,7 +94,11 @@ export async function seedExercisesIntoSqlite(
     minVer >= snapshot.catalogVersion
   ) {
     const emptyInstrStats = await executor.getFirstAsync<{ cnt: number }>(
-      `SELECT COUNT(*) AS cnt FROM exercise_translations_de WHERE instructions_de_json IS NULL OR instructions_de_json = '[]'`,
+      `SELECT COUNT(*) AS cnt
+       FROM exercise_translations_de t
+       INNER JOIN exercise_catalog c ON c.id = t.exercise_id
+       WHERE c.provider = ? AND (t.instructions_de_json IS NULL OR t.instructions_de_json = '[]')`,
+      snapshot.providerId,
     );
     missingInstructionsDe = Number(emptyInstrStats?.cnt ?? 0) > 0;
   }

@@ -703,6 +703,7 @@ export async function syncLiveWorkoutProjection(
     const snapshot = buildWorkoutLiveActivitySnapshot({
       sessionId: session.id,
       workoutTitle: session.title,
+      workoutStartedAtMs: session.startedAt,
       timerKind: session.timerKind,
       timerEndsAtMs: session.timerEndsAtMs,
       timerTotalSeconds: session.timerTotalSeconds,

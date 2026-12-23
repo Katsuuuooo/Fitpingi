@@ -77,18 +77,23 @@ export function LoadModeBadge({ loadMode }: { loadMode: LoadMode }) {
 export function SetTypeBadge({
   setType,
   setNumber,
+  showNumber = true,
   onPress,
 }: {
   setType: SetType;
   setNumber: number;
+  showNumber?: boolean;
   onPress?: () => void;
 }) {
   const { tokens } = useTheme();
   const isWarmup = setType === 'warmup';
-  const label =
-    setType === 'working'
+  const label = showNumber
+    ? setType === 'working'
       ? `S${setNumber}`
-      : `${SET_TYPE_META[setType].code}${setNumber}`;
+      : `${SET_TYPE_META[setType].code}${setNumber}`
+    : setType === 'working'
+      ? '•'
+      : SET_TYPE_META[setType].code;
 
   const content = (
     <View
@@ -114,7 +119,9 @@ export function SetTypeBadge({
             color:
               setType === 'failure'
                 ? tokens.semantic.warning.fg
-                : tokens.ink,
+                : !showNumber && setType === 'working'
+                  ? tokens.inkMuted
+                  : tokens.ink,
           },
         ]}
       >

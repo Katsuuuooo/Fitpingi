@@ -138,6 +138,7 @@ describe('Opt-in projection payload builders', () => {
     const snap = buildWorkoutLiveActivitySnapshot({
       sessionId: 'sess-live-1',
       workoutTitle: 'Pull A',
+      workoutStartedAtMs: nowMs - 600_000,
       timerKind: 'rest',
       timerEndsAtMs: nowMs + 60_000,
       timerTotalSeconds: 90,

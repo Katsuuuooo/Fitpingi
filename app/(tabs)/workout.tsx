@@ -33,6 +33,7 @@ import {
   listTemplates,
   type TemplateSummaryItem,
 } from '@/features/workouts/templateRepo';
+import { promptFinishActiveWorkout } from '@/features/workouts/finishWorkoutFlow';
 import {
   getActiveSession,
   listRecentCompletedSessions,
@@ -41,6 +42,7 @@ import {
   type ActiveSessionDetail,
   type RecentSessionSummary,
 } from '@/features/workouts/workoutRepo';
+import { isSessionPendingStart } from '@/storage/mmkv';
 import { MIN_TOUCH_TARGET, radii, SCREEN_MARGIN, spacing } from '@/theme/tokens';
 import { useTheme } from '@/theme/ThemeProvider';
 import { typography } from '@/theme/typography';
@@ -163,19 +165,51 @@ export default function WorkoutTabScreen() {
 
         {activeSession ? (
           <HairlineCard>
-            <View style={styles.activeCard}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Training ${activeSession.title} fortsetzen. Gedrückt halten zum Beenden.`}
+              delayLongPress={650}
+              onPress={() => router.push('/workout/active')}
+              onLongPress={() => {
+                if (!userId || isSessionPendingStart(activeSession.id)) return;
+                void promptFinishActiveWorkout({
+                  userId,
+                  session: activeSession,
+                  requireSimpleConfirm: true,
+                  onFinished: (sessionId) => {
+                    router.replace(`/workout/summary/${sessionId}`);
+                  },
+                });
+              }}
+              style={({ pressed }) => [
+                styles.activeCard,
+                { opacity: pressed ? 0.85 : 1 },
+              ]}
+            >
               <StatusBanner
                 variant="accent"
                 icon={Dumbbell}
-                label="Aktive Session läuft"
-                description={`${activeSession.title} · ${formatExerciseCount(activeSession.exercises.length)}`}
+                label={
+                  isSessionPendingStart(activeSession.id)
+                    ? 'Training bereit'
+                    : 'Aktive Session läuft'
+                }
+                description={
+                  isSessionPendingStart(activeSession.id)
+                    ? `${activeSession.title} · Tippen zum Starten`
+                    : `${activeSession.title} · ${formatExerciseCount(activeSession.exercises.length)} · Halten zum Beenden`
+                }
               />
               <ActionButton
                 variant="primary"
-                label="Training fortsetzen"
+                label={
+                  isSessionPendingStart(activeSession.id)
+                    ? 'Training öffnen & starten'
+                    : 'Training fortsetzen'
+                }
                 onPress={() => router.push('/workout/active')}
               />
-            </View>
+            </Pressable>
           </HairlineCard>
         ) : (
           <ActionButton

@@ -1418,6 +1418,11 @@ export async function runFullSync(
     }
 
     const pullOutcome = await pullTablesInternal(userId, epoch, hooks);
+    if (!pullOutcome.cancelled) {
+      void import('@/features/workouts/communityExerciseService')
+        .then((mod) => mod.syncCommunityExercises())
+        .catch(() => undefined);
+    }
     return {
       userId,
       cancelled: pullOutcome.cancelled,

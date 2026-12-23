@@ -7,6 +7,7 @@ import React, {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
@@ -77,17 +78,33 @@ export function ThemeProvider({ children }: ThemeProviderProps) {
     }
   }, [isDark, tokens.canvas]);
 
+  const widgetSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (widgetSyncTimerRef.current !== null) {
+        clearTimeout(widgetSyncTimerRef.current);
+      }
+    };
+  }, []);
+
   const syncWidgetAccent = useCallback(() => {
-    const activeUserId = userStateStorage.getString(
-      MMKV_KEYS.userState.activeUserId,
-    );
-    if (!activeUserId) return;
-    void import('@/features/widgets/widgetBridge')
-      .then((mod) => mod.syncAllWidgets(activeUserId))
-      .catch(() => undefined);
-    void import('@/features/widgets/liveWorkoutBridge')
-      .then((mod) => mod.syncActiveWorkoutLiveSurfaceForUser(activeUserId))
-      .catch(() => undefined);
+    if (widgetSyncTimerRef.current !== null) {
+      clearTimeout(widgetSyncTimerRef.current);
+    }
+    widgetSyncTimerRef.current = setTimeout(() => {
+      widgetSyncTimerRef.current = null;
+      const activeUserId = userStateStorage.getString(
+        MMKV_KEYS.userState.activeUserId,
+      );
+      if (!activeUserId) return;
+      void import('@/features/widgets/widgetBridge')
+        .then((mod) => mod.syncAllWidgets(activeUserId))
+        .catch(() => undefined);
+      void import('@/features/widgets/liveWorkoutBridge')
+        .then((mod) => mod.syncActiveWorkoutLiveSurfaceForUser(activeUserId))
+        .catch(() => undefined);
+    }, 400);
   }, []);
 
   const setHueAngle = useCallback(

@@ -65,12 +65,18 @@ import {
   listSupplementReminders,
   toggleSupplementTakenToday,
 } from '@/features/reminders/reminderService';
+import { promptFinishActiveWorkout } from '@/features/workouts/finishWorkoutFlow';
+import {
+  listTemplates,
+  type TemplateSummaryItem,
+} from '@/features/workouts/templateRepo';
 import {
   getActiveSession,
   startFreeSession,
   startSessionFromTemplate,
   type ActiveSessionDetail,
 } from '@/features/workouts/workoutRepo';
+import { isSessionPendingStart } from '@/storage/mmkv';
 import {
   MIN_TOUCH_TARGET,
   radii,
@@ -150,6 +156,7 @@ export default function TodayScreen() {
 
   const restSheetRef = useRef<BottomSheetModal>(null);
   const pullSheetRef = useRef<BottomSheetModal>(null);
+  const planWorkoutSheetRef = useRef<BottomSheetModal>(null);
 
   const [logicalDate, setLogicalDate] = useState(() => getCurrentLogicalDate());
   const [profile, setProfile] = useState<ProfileRecord | null>(null);
@@ -158,6 +165,7 @@ export default function TodayScreen() {
   );
   const [activeSession, setActiveSession] =
     useState<ActiveSessionDetail | null>(null);
+  const [templates, setTemplates] = useState<TemplateSummaryItem[]>([]);
   const [planData, setPlanData] = useState<ActivePlanData | null>(null);
   const [todayDay, setTodayDay] = useState<ResolvedScheduleDay | null>(null);
   const [weekDays, setWeekDays] = useState<ResolvedScheduleDay[]>([]);
@@ -241,13 +249,15 @@ export default function TodayScreen() {
         }
       }
 
-      const [record, session, loadedPlan, entries] = await Promise.all([
+      const [record, session, loadedPlan, entries, tplList] = await Promise.all([
         getProfile(userId),
         getActiveSession(userId),
         getActivePlanContext(userId, todayIso),
         listEntriesForLogicalDate(userId, todayIso).catch(() => []),
+        listTemplates(userId).catch(() => []),
       ]);
       setProfile(record);
+      setTemplates(tplList);
       setNutritionSummary(
         summarizeNutritionDay(entries, {
           calorieTargetKcal: record?.calorieTargetKcal ?? null,
@@ -285,14 +295,16 @@ export default function TodayScreen() {
           } catch {
             // Keep loading even if auto-shift check fails transiently.
           }
-          const [record, session, loadedPlan, entries] = await Promise.all([
+          const [record, session, loadedPlan, entries, tplList] = await Promise.all([
             getProfile(userId),
             getActiveSession(userId),
             getActivePlanContext(userId, todayIso),
             listEntriesForLogicalDate(userId, todayIso).catch(() => []),
+            listTemplates(userId).catch(() => []),
           ]);
           if (active) {
             setProfile(record);
+            setTemplates(tplList);
             setNutritionSummary(
               summarizeNutritionDay(entries, {
                 calorieTargetKcal: record?.calorieTargetKcal ?? null,
@@ -390,6 +402,36 @@ export default function TodayScreen() {
       setBusy(false);
     }
   }, [activeSession, router, userId]);
+
+  const handleStartDetachedPlanWorkout = useCallback(
+    async (templateId: string) => {
+      planWorkoutSheetRef.current?.dismiss();
+      if (!userId) {
+        return;
+      }
+      if (activeSession) {
+        router.push('/workout/active');
+        return;
+      }
+      setBusy(true);
+      setActionError(null);
+      setActionNotice(null);
+      try {
+        // Detached (`planLink = null`) so it has zero effect on the cycle.
+        await startSessionFromTemplate(userId, templateId, Date.now(), null);
+        router.push('/workout/active');
+      } catch (error: unknown) {
+        setActionError(
+          error instanceof Error
+            ? error.message
+            : 'Training konnte nicht gestartet werden.',
+        );
+      } finally {
+        setBusy(false);
+      }
+    },
+    [activeSession, router, userId],
+  );
 
   const handleUndoAutoShift = useCallback(async () => {
     if (!userId || !undoBanner) {
@@ -557,8 +599,28 @@ export default function TodayScreen() {
   const pullForwardDeltaLabel =
     pullForwardDelta === 1 ? '1 Tag' : `${pullForwardDelta} Tage`;
 
-  const cycleSlots = planData?.currentRevision?.slots ?? [];
-  const templateNames = planData?.context.templateNames ?? {};
+  const cycleSlots = React.useMemo(
+    () => planData?.currentRevision?.slots ?? [],
+    [planData?.currentRevision?.slots],
+  );
+  const templateNames = React.useMemo(
+    () => planData?.context.templateNames ?? {},
+    [planData?.context.templateNames],
+  );
+  const planTemplates = React.useMemo(() => {
+    const seen = new Set<string>();
+    const list: { templateId: string; name: string }[] = [];
+    for (const slot of cycleSlots) {
+      if (slot.slotType === 'workout' && slot.templateId && !seen.has(slot.templateId)) {
+        seen.add(slot.templateId);
+        list.push({
+          templateId: slot.templateId,
+          name: templateNames[slot.templateId] ?? 'Vorlage',
+        });
+      }
+    }
+    return list;
+  }, [cycleSlots, templateNames]);
 
   return (
     <>
@@ -680,8 +742,20 @@ export default function TodayScreen() {
           <HairlineCard>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={`Training ${activeSession.title} fortsetzen`}
+              accessibilityLabel={`Training ${activeSession.title} fortsetzen. Gedrückt halten zum Beenden.`}
+              delayLongPress={650}
               onPress={() => router.push('/workout/active')}
+              onLongPress={() => {
+                if (!userId || isSessionPendingStart(activeSession.id)) return;
+                void promptFinishActiveWorkout({
+                  userId,
+                  session: activeSession,
+                  requireSimpleConfirm: true,
+                  onFinished: (sessionId) => {
+                    router.replace(`/workout/summary/${sessionId}`);
+                  },
+                });
+              }}
               style={({ pressed }) => [
                 styles.resumePressable,
                 { opacity: pressed ? 0.8 : 1 },
@@ -700,13 +774,18 @@ export default function TodayScreen() {
                       { color: tokens.accent.accentText },
                     ]}
                   >
-                    Training fortsetzen
+                    {isSessionPendingStart(activeSession.id)
+                      ? 'Training starten'
+                      : 'Training fortsetzen'}
                   </Text>
                   <Text
                     style={[styles.bodySm, { color: tokens.ink }]}
                     numberOfLines={1}
                   >
                     {activeSession.title}
+                    {isSessionPendingStart(activeSession.id)
+                      ? ' · Bereit'
+                      : ' · Halten zum Beenden'}
                   </Text>
                 </View>
               </View>
@@ -871,15 +950,39 @@ export default function TodayScreen() {
 
             {!planData || !todayDay ? (
               <View style={styles.emptyPlanWrap}>
-                <Text style={[styles.bodySm, { color: tokens.inkSecondary }]}>
-                  Lege einen Zyklus aus deinen Vorlagen und Rest Days fest.
-                </Text>
-                <ActionButton
-                  variant="primary"
-                  icon={CalendarDays}
-                  label="Trainingsplan erstellen"
-                  onPress={() => router.push('/plan/editor')}
-                />
+                {templates.length === 0 ? (
+                  <>
+                    <Text style={[styles.bodySm, { color: tokens.inkSecondary }]}>
+                      Lege zuerst mindestens eine Trainingsvorlage an, bevor du
+                      einen Trainingsplan erstellst.
+                    </Text>
+                    <ActionButton
+                      variant="primary"
+                      icon={Dumbbell}
+                      label="Erste Vorlage erstellen"
+                      onPress={() => router.push('/(tabs)/workout')}
+                    />
+                    <ActionButton
+                      variant="secondary"
+                      icon={CalendarDays}
+                      label="Trainingsplan erstellen"
+                      disabled
+                      onPress={() => undefined}
+                    />
+                  </>
+                ) : (
+                  <>
+                    <Text style={[styles.bodySm, { color: tokens.inkSecondary }]}>
+                      Lege einen Zyklus aus deinen Vorlagen und Rest Days fest.
+                    </Text>
+                    <ActionButton
+                      variant="primary"
+                      icon={CalendarDays}
+                      label="Trainingsplan erstellen"
+                      onPress={() => router.push('/plan/editor?mode=create')}
+                    />
+                  </>
+                )}
               </View>
             ) : todayDay.status === 'unscheduled' ? (
               <View style={styles.emptyPlanWrap}>
@@ -1005,6 +1108,22 @@ export default function TodayScreen() {
                       disabled={busy}
                       onPress={() => restSheetRef.current?.present()}
                     />
+                    <ActionButton
+                      variant="secondary"
+                      icon={Dumbbell}
+                      label="Freies Training starten"
+                      disabled={busy}
+                      onPress={() => void handleStartFreeWorkout()}
+                    />
+                    {planTemplates.length > 0 ? (
+                      <ActionButton
+                        variant="secondary"
+                        icon={CalendarDays}
+                        label="Training nach Plan"
+                        disabled={busy}
+                        onPress={() => planWorkoutSheetRef.current?.present()}
+                      />
+                    ) : null}
                   </View>
                 ) : todayDay.status === 'workout_in_progress' ? (
                   <ActionButton
@@ -1014,23 +1133,41 @@ export default function TodayScreen() {
                     onPress={() => router.push('/workout/active')}
                   />
                 ) : todayDay.status === 'workout_completed' ? (
-                  <ActionButton
-                    variant="secondary"
-                    icon={CheckCircle2}
-                    label={
-                      todayDay.matchedSessionId
-                        ? 'Zusammenfassung ansehen'
-                        : 'Abgeschlossen'
-                    }
-                    disabled={!todayDay.matchedSessionId}
-                    onPress={() => {
-                      if (todayDay.matchedSessionId) {
-                        router.push(
-                          `/workout/summary/${todayDay.matchedSessionId}`,
-                        );
+                  <View style={styles.actionsStack}>
+                    <ActionButton
+                      variant="secondary"
+                      icon={CheckCircle2}
+                      label={
+                        todayDay.matchedSessionId
+                          ? 'Zusammenfassung ansehen'
+                          : 'Abgeschlossen'
                       }
-                    }}
-                  />
+                      disabled={!todayDay.matchedSessionId}
+                      onPress={() => {
+                        if (todayDay.matchedSessionId) {
+                          router.push(
+                            `/workout/summary/${todayDay.matchedSessionId}`,
+                          );
+                        }
+                      }}
+                    />
+                    <ActionButton
+                      variant="secondary"
+                      icon={Dumbbell}
+                      label="Freies Training starten"
+                      disabled={busy}
+                      onPress={() => void handleStartFreeWorkout()}
+                    />
+                    {planTemplates.length > 0 ? (
+                      <ActionButton
+                        variant="secondary"
+                        icon={CalendarDays}
+                        label="Training nach Plan"
+                        disabled={busy}
+                        onPress={() => planWorkoutSheetRef.current?.present()}
+                      />
+                    ) : null}
+                  </View>
                 ) : (
                   <View style={styles.actionsStack}>
                     {nextWorkout && nextWorkout.templateId ? (
@@ -1049,6 +1186,15 @@ export default function TodayScreen() {
                       disabled={busy}
                       onPress={() => void handleStartFreeWorkout()}
                     />
+                    {planTemplates.length > 0 ? (
+                      <ActionButton
+                        variant="secondary"
+                        icon={CalendarDays}
+                        label="Training nach Plan"
+                        disabled={busy}
+                        onPress={() => planWorkoutSheetRef.current?.present()}
+                      />
+                    ) : null}
                   </View>
                 )}
               </>
@@ -1455,6 +1601,49 @@ export default function TodayScreen() {
               </Text>
             </View>
           </Pressable>
+        </View>
+      </BottomSheetShell>
+
+      <BottomSheetShell ref={planWorkoutSheetRef} title="Training nach Plan">
+        <View style={styles.sheetOptions}>
+          <Text style={[styles.bodySm, { color: tokens.inkSecondary }]}>
+            Wähle ein Training aus deinem Plan. Es hat keine Auswirkung auf den
+            restlichen Zyklus.
+          </Text>
+          {planTemplates.map((tpl) => (
+            <Pressable
+              key={tpl.templateId}
+              accessibilityRole="button"
+              accessibilityLabel={`${tpl.name} ohne Zyklus-Änderung starten`}
+              onPress={() => void handleStartDetachedPlanWorkout(tpl.templateId)}
+              style={({ pressed }) => [
+                styles.sheetOptionRow,
+                {
+                  backgroundColor: tokens.inset,
+                  borderColor: tokens.hairlineStrong,
+                  opacity: pressed ? 0.8 : 1,
+                },
+              ]}
+            >
+              <Dumbbell
+                size={18}
+                strokeWidth={1.75}
+                color={tokens.accent.accentText}
+              />
+              <View style={styles.flexOne}>
+                <Text
+                  style={[styles.sheetOptionTitle, { color: tokens.inkBlack }]}
+                >
+                  {tpl.name}
+                </Text>
+              </View>
+              <ChevronRight
+                size={18}
+                strokeWidth={1.75}
+                color={tokens.inkSecondary}
+              />
+            </Pressable>
+          ))}
         </View>
       </BottomSheetShell>
     </>

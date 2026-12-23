@@ -262,6 +262,24 @@ describe('rest-day auto-fulfillment & free workout isolation', () => {
     expect(pending?.originDate).toBe('2026-12-01');
     expect(pending?.shiftDays).toBe(1);
   });
+
+  it('ignores detached "Training nach Plan" sessions (templateId set, no plan link) for cycle state', () => {
+    const ctx = makeContext([makePplRestRevision()], [], [
+      {
+        id: 'detached-1',
+        templateId: TPL_PUSH,
+        planRevisionId: null,
+        planSlotIndex: null,
+        status: 'completed',
+        startedAt: 100,
+        logicalDate: '2026-12-01',
+      },
+    ]);
+
+    const dec01 = resolveScheduledDay('2026-12-01', ctx, '2026-12-01');
+    expect(dec01.status).toBe('workout_planned');
+    expect(dec01.matchedSessionId).toBeNull();
+  });
 });
 
 describe('bundled auto_shift & 1-tap undo', () => {

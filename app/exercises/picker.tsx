@@ -25,6 +25,7 @@ import {
   type MuscleGroup15,
 } from '@/domain/muscles';
 import { useAuth } from '@/features/auth/AuthProvider';
+import { syncCommunityExercises } from '@/features/workouts/communityExerciseService';
 import { deliverPickedExercise } from '@/features/workouts/exercisePickerBridge';
 import {
   getExerciseDetails,
@@ -67,6 +68,15 @@ export default function ExercisePickerScreen() {
   useFocusEffect(
     useCallback(() => {
       void loadResults();
+      let active = true;
+      void syncCommunityExercises().then((res) => {
+        if (active && res.changed) {
+          void loadResults();
+        }
+      });
+      return () => {
+        active = false;
+      };
     }, [loadResults]),
   );
 
@@ -314,6 +324,25 @@ export default function ExercisePickerScreen() {
                         ]}
                       >
                         Eigen
+                      </Text>
+                    </View>
+                  ) : item.isCommunity ? (
+                    <View
+                      style={[
+                        styles.customTag,
+                        {
+                          backgroundColor: tokens.inset,
+                          borderColor: tokens.hairlineStrong,
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.customTagText,
+                          { color: tokens.inkSecondary },
+                        ]}
+                      >
+                        Community
                       </Text>
                     </View>
                   ) : null}

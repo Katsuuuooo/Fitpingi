@@ -27,6 +27,7 @@ export interface BilateralSetRowProps {
   prior: PriorSetMatch | null;
   prs?: DetectedPr[];
   resolvedRestSeconds: number;
+  hideSetNumber?: boolean;
   onCycleSetType: () => void;
   onPressRestChip: () => void;
   onCopyPrior: (prior: PriorSetMatch) => void;
@@ -78,7 +79,13 @@ function parseDecimalInput(raw: string, field: SplitEditableField): number | nul
  * Column header row sharing the exact column geometry of `BilateralSetRow`
  * so every cell aligns vertically beneath its header label.
  */
-export function BilateralSetTableHeader({ loadMode }: { loadMode: LoadMode }) {
+export function BilateralSetTableHeader({
+  loadMode,
+  hideSetNumber = false,
+}: {
+  loadMode: LoadMode;
+  hideSetNumber?: boolean;
+}) {
   const { tokens } = useTheme();
   return (
     <View
@@ -90,7 +97,7 @@ export function BilateralSetTableHeader({ loadMode }: { loadMode: LoadMode }) {
     >
       <View style={styles.colSet}>
         <Text style={[styles.headerText, { color: tokens.inkMuted }]} numberOfLines={1}>
-          Satz
+          {hideSetNumber ? 'Typ' : 'Satz'}
         </Text>
       </View>
       <View style={styles.colPrior}>
@@ -127,6 +134,7 @@ export function BilateralSetRow({
   isCompleted,
   prior,
   resolvedRestSeconds,
+  hideSetNumber = false,
   onCycleSetType,
   onPressRestChip,
   onCopyPrior,
@@ -187,6 +195,7 @@ export function BilateralSetRow({
           <SetTypeBadge
             setType={setType}
             setNumber={setNumber}
+            showNumber={!hideSetNumber}
             onPress={onCycleSetType}
           />
         </View>

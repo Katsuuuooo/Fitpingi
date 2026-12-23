@@ -117,6 +117,33 @@ describe('exerciseCatalog & ExerciseDB v1 seed', () => {
       .all(uniMatch!) as { name_de: string }[];
     expect(uniRows.length).toBeGreaterThan(0);
 
+    // Inserting a community-shared exercise must index into FTS5 without breaking seed idempotency.
+    sqlite
+      .prepare(
+        `INSERT INTO exercise_catalog (
+          id, provider, external_id, name_en, body_part_en, equipment, gif_url,
+          primary_muscles_json, secondary_muscles_json, raw_target_muscles_json,
+          raw_secondary_muscles_json, instructions_en_json, suggested_load_mode,
+          suggested_side_mode, catalog_version
+        ) VALUES (?, 'community', ?, '', 'community', 'Langhantel', NULL, '["lats"]', '[]', '[]', '[]', '[]', 'external_weight', 'bilateral', 1)`,
+      )
+      .run('community:comm-1', 'comm-1');
+    sqlite
+      .prepare(
+        `INSERT INTO exercise_translations_de (exercise_id, name_de, aliases_de, instructions_de_json)
+         VALUES (?, 'Pendlay Rudern Community', 'explosiv', '[]')`,
+      )
+      .run('community:comm-1');
+
+    const commMatch = buildFtsMatchQuery('Pendlay');
+    const commRows = sqlite
+      .prepare('SELECT exercise_key FROM exercises_fts WHERE exercises_fts MATCH ?')
+      .all(commMatch!) as { exercise_key: string }[];
+    expect(commRows.map((r) => r.exercise_key)).toContain('community:comm-1');
+
+    const reseedWithCommunity = await seedExercisesIntoSqlite(executor);
+    expect(reseedWithCommunity.skipped).toBe(true);
+
     sqlite.close();
   });
 });

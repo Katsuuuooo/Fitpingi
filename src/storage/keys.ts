@@ -27,6 +27,7 @@ export const MMKV_KEYS = {
     aiConsentGranted: 'aiConsentGranted',
     aiConsentTimestampMs: 'aiConsentTimestampMs',
     activeSessionId: 'activeSessionId',
+    pendingStartSessionId: 'pendingStartSessionId',
     activeTimerNotificationId: 'activeTimerNotificationId',
     supplementRemindersJson: 'supplementRemindersJson',
     supplementTakenByDateJson: 'supplementTakenByDateJson',
@@ -36,6 +37,7 @@ export const MMKV_KEYS = {
     activeLiveShareSessionId: 'activeLiveShareSessionId',
     onboardingDoneUserIdsJson: 'onboardingDoneUserIdsJson',
     exerciseNotesByUserJson: 'exerciseNotesByUserJson',
+    pendingCommunityExercisesJson: 'pendingCommunityExercisesJson',
   },
 } as const;
 
@@ -47,6 +49,7 @@ export const TRACKING_USER_STATE_KEYS = [
   MMKV_KEYS.userState.aiConsentGranted,
   MMKV_KEYS.userState.aiConsentTimestampMs,
   MMKV_KEYS.userState.activeSessionId,
+  MMKV_KEYS.userState.pendingStartSessionId,
   MMKV_KEYS.userState.activeTimerNotificationId,
   MMKV_KEYS.userState.supplementRemindersJson,
   MMKV_KEYS.userState.supplementTakenByDateJson,

@@ -1,14 +1,19 @@
+import * as Haptics from 'expo-haptics';
 import { useFocusEffect, useRouter } from 'expo-router';
 import {
   AlertTriangle,
   Barcode,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
+  Copy,
+  CopyPlus,
   Plus,
   Sparkles,
   Trash2,
 } from 'lucide-react-native';
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
 import {
   Pressable,
   ScrollView,
@@ -16,6 +21,8 @@ import {
   Text,
   View,
 } from 'react-native';
+import ReanimatedSwipeable from 'react-native-gesture-handler/ReanimatedSwipeable';
+import type { SwipeableMethods } from 'react-native-gesture-handler/lib/typescript/components/ReanimatedSwipeable/ReanimatedSwipeableProps';
 
 import {
   ActionButton,
@@ -28,6 +35,7 @@ import {
 } from '@/components/ui';
 import { seedFoodsForUser } from '@/db/seed/seedFoods';
 import { getCurrentLogicalDate } from '@/domain/date/logicalDate';
+import { buildNutritionTimelineGroups } from '@/domain/nutrition/entryStacks';
 import {
   formatAmountLabelDe,
   formatDecimalDe,
@@ -43,6 +51,7 @@ import {
 import { useAuth } from '@/features/auth/AuthProvider';
 import {
   deleteNutritionEntry,
+  duplicateNutritionEntry,
   listEntriesForLogicalDate,
   updateNutritionEntry,
   type NutritionEntryRecord,
@@ -66,6 +75,55 @@ function isAiEstimate(entry: NutritionEntryRecord): boolean {
   return entry.source === 'ai' || entry.verificationStatus === 'unverified_estimate';
 }
 
+function SwipeToDuplicateRow({
+  onDuplicate,
+  accessibilityLabel,
+  accentFill,
+  onAccentText,
+  children,
+}: {
+  onDuplicate: () => void;
+  accessibilityLabel: string;
+  accentFill: string;
+  onAccentText: string;
+  children: React.ReactNode;
+}) {
+  const swipeRef = useRef<SwipeableMethods>(null);
+
+  return (
+    <ReanimatedSwipeable
+      ref={swipeRef}
+      overshootRight={false}
+      rightThreshold={44}
+      renderRightActions={() => (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={accessibilityLabel}
+          onPress={() => {
+            swipeRef.current?.close();
+            onDuplicate();
+          }}
+          style={[
+            styles.swipeDuplicateAction,
+            { backgroundColor: accentFill },
+          ]}
+        >
+          <CopyPlus size={18} strokeWidth={2} color={onAccentText} />
+          <Text style={[styles.swipeDuplicateText, { color: onAccentText }]}>
+            Duplizieren
+          </Text>
+        </Pressable>
+      )}
+      onSwipeableOpen={() => {
+        swipeRef.current?.close();
+        onDuplicate();
+      }}
+    >
+      {children}
+    </ReanimatedSwipeable>
+  );
+}
+
 export default function NutritionScreen() {
   const { tokens } = useTheme();
   const { userId } = useAuth();
@@ -79,6 +137,7 @@ export default function NutritionScreen() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const [editingEntry, setEditingEntry] = useState<NutritionEntryRecord | null>(null);
+  const [expandedStacks, setExpandedStacks] = useState<Record<string, boolean>>({});
   const [editAmountText, setEditAmountText] = useState('');
   const [editDateText, setEditDateText] = useState('');
   const [editTimeText, setEditTimeText] = useState('');
@@ -201,6 +260,29 @@ export default function NutritionScreen() {
     }
   };
 
+  const handleDuplicateEntry = useCallback(
+    async (entry: NutritionEntryRecord) => {
+      if (!userId) return;
+      try {
+        void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(
+          () => undefined,
+        );
+        await duplicateNutritionEntry(userId, entry.id);
+        await loadDay(selectedDate);
+      } catch {
+        setErrorMessage('Eintrag konnte nicht dupliziert werden.');
+      }
+    },
+    [loadDay, selectedDate, userId],
+  );
+
+  const toggleStackExpanded = useCallback((stackKey: string) => {
+    setExpandedStacks((prev) => ({
+      ...prev,
+      [stackKey]: !prev[stackKey],
+    }));
+  }, []);
+
   const handleDeleteEdit = async () => {
     if (!userId || !editingEntry) return;
     setSavingEdit(true);
@@ -225,7 +307,10 @@ export default function NutritionScreen() {
   });
 
   const hasTargets = profile?.calorieTargetKcal !== null && profile?.calorieTargetKcal !== undefined;
-  const sortedEntries = [...entries].sort((a, b) => a.loggedAt - b.loggedAt);
+  const timelineGroups = useMemo(
+    () => buildNutritionTimelineGroups(entries),
+    [entries],
+  );
 
   return (
     <>
@@ -457,11 +542,11 @@ export default function NutritionScreen() {
             Tagesverlauf
           </Text>
           <Text style={[styles.monoCaption, { color: tokens.inkMuted }]}>
-            {sortedEntries.length} {sortedEntries.length === 1 ? 'Eintrag' : 'Einträge'}
+            {entries.length} {entries.length === 1 ? 'Eintrag' : 'Einträge'}
           </Text>
         </View>
 
-        {sortedEntries.length === 0 ? (
+        {timelineGroups.length === 0 ? (
           <View
             style={[
               styles.emptyListBox,
@@ -474,126 +559,301 @@ export default function NutritionScreen() {
           </View>
         ) : (
           <View style={styles.timelineList}>
-            {sortedEntries.map((entry, index) => {
+            {timelineGroups.map((group, index) => {
               const isFirst = index === 0;
-              const isLast = index === sortedEntries.length - 1;
-              const showAiBadge = isAiEstimate(entry);
+              const isLast = index === timelineGroups.length - 1;
+              const rep = group.representative;
+              const showAiBadge = isAiEstimate(rep);
+              const isStack = group.count > 1;
+              const isExpanded = Boolean(expandedStacks[group.stackKey]);
+              const firstTime = formatLocalTimeHHMM(group.firstLoggedAt);
+              const lastTime = formatLocalTimeHHMM(group.lastLoggedAt);
+              const timeLabel =
+                isStack && firstTime !== lastTime
+                  ? `${firstTime} – ${lastTime} Uhr`
+                  : `${firstTime} Uhr`;
 
               return (
-                <Pressable
-                  key={entry.id}
-                  accessibilityRole="button"
-                  accessibilityLabel={`${entry.itemName}, ${Math.round(entry.kcal)} Kilokalorien bearbeiten`}
-                  onPress={() => openEditSheet(entry)}
-                  style={({ pressed }) => [
-                    styles.timelineRow,
-                    {
-                      backgroundColor: pressed ? tokens.inset : 'transparent',
-                    },
-                  ]}
-                >
-                  <View style={styles.timelineGutter}>
-                    <View
-                      style={[
-                        styles.timelineLineTop,
-                        {
-                          backgroundColor: isFirst
-                            ? 'transparent'
-                            : tokens.hairlineStrong,
-                        },
-                      ]}
-                    />
-                    <View
-                      style={[
-                        styles.timelineDot,
-                        {
-                          backgroundColor: tokens.accent.accentFill,
-                          borderColor: tokens.canvas,
-                        },
-                      ]}
-                    />
-                    <View
-                      style={[
-                        styles.timelineLineBottom,
-                        {
-                          backgroundColor: isLast
-                            ? 'transparent'
-                            : tokens.hairlineStrong,
-                        },
-                      ]}
-                    />
-                  </View>
-
-                  <View
-                    style={[
-                      styles.timelineBody,
-                      !isLast && {
-                        borderBottomWidth: StyleSheet.hairlineWidth,
-                        borderBottomColor: tokens.hairline,
-                      },
-                    ]}
+                <View key={group.stackKey}>
+                  <SwipeToDuplicateRow
+                    accessibilityLabel={`${rep.itemName} duplizieren`}
+                    accentFill={tokens.accent.accentFill}
+                    onAccentText={tokens.accent.onAccentText}
+                    onDuplicate={() => void handleDuplicateEntry(rep)}
                   >
-                    <View style={styles.timelineMain}>
-                      <View style={styles.timelineTimeRow}>
-                        <Text style={[styles.timelineTime, { color: tokens.inkMuted }]}>
-                          {formatLocalTimeHHMM(entry.loggedAt)} Uhr
-                        </Text>
-                        {showAiBadge ? (
-                          <View
-                            style={[
-                              styles.sourceBadge,
-                              {
-                                backgroundColor: tokens.semantic.warning.subtleBg,
-                                borderColor: tokens.semantic.warning.border,
-                              },
-                            ]}
-                          >
-                            <Sparkles
-                              size={11}
-                              strokeWidth={1.75}
-                              color={tokens.semantic.warning.fg}
-                            />
-                            <Text
-                              style={[
-                                styles.badgeText,
-                                { color: tokens.semantic.warning.fg },
-                              ]}
-                            >
-                              KI-Schätzung
-                            </Text>
-                          </View>
-                        ) : null}
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={
+                        isStack
+                          ? `${group.count} mal ${rep.itemName}, ${Math.round(group.totalKcal)} Kilokalorien. Tippen zum ${isExpanded ? 'Zuklappen' : 'Aufklappen'}, nach links wischen zum Duplizieren.`
+                          : `${rep.itemName}, ${Math.round(rep.kcal)} Kilokalorien bearbeiten. Nach links wischen zum Duplizieren.`
+                      }
+                      onPress={() =>
+                        isStack
+                          ? toggleStackExpanded(group.stackKey)
+                          : openEditSheet(rep)
+                      }
+                      style={({ pressed }) => [
+                        styles.timelineRow,
+                        {
+                          backgroundColor: pressed
+                            ? tokens.inset
+                            : tokens.canvas,
+                        },
+                      ]}
+                    >
+                      <View style={styles.timelineGutter}>
+                        <View
+                          style={[
+                            styles.timelineLineTop,
+                            {
+                              backgroundColor: isFirst
+                                ? 'transparent'
+                                : tokens.hairlineStrong,
+                            },
+                          ]}
+                        />
+                        <View
+                          style={[
+                            styles.timelineDot,
+                            {
+                              backgroundColor: tokens.accent.accentFill,
+                              borderColor: tokens.canvas,
+                            },
+                          ]}
+                        />
+                        <View
+                          style={[
+                            styles.timelineLineBottom,
+                            {
+                              backgroundColor:
+                                isLast && !isExpanded
+                                  ? 'transparent'
+                                  : tokens.hairlineStrong,
+                            },
+                          ]}
+                        />
                       </View>
 
-                      <Text
-                        style={[styles.entryTitle, { color: tokens.inkBlack }]}
-                        numberOfLines={2}
+                      <View
+                        style={[
+                          styles.timelineBody,
+                          (!isLast || isExpanded) && {
+                            borderBottomWidth: StyleSheet.hairlineWidth,
+                            borderBottomColor: tokens.hairline,
+                          },
+                        ]}
                       >
-                        {entry.itemName}
-                      </Text>
+                        <View style={styles.timelineMain}>
+                          <View style={styles.timelineTimeRow}>
+                            <Text style={[styles.timelineTime, { color: tokens.inkMuted }]}>
+                              {timeLabel}
+                            </Text>
+                            {isStack ? (
+                              <View
+                                style={[
+                                  styles.stackCountBadge,
+                                  {
+                                    backgroundColor: tokens.accent.accentSubtleBg,
+                                    borderColor: tokens.accent.accentBorder,
+                                  },
+                                ]}
+                              >
+                                <Text
+                                  style={[
+                                    styles.badgeText,
+                                    { color: tokens.accent.accentText },
+                                  ]}
+                                >
+                                  {group.count}×
+                                </Text>
+                              </View>
+                            ) : null}
+                            {showAiBadge ? (
+                              <View
+                                style={[
+                                  styles.sourceBadge,
+                                  {
+                                    backgroundColor: tokens.semantic.warning.subtleBg,
+                                    borderColor: tokens.semantic.warning.border,
+                                  },
+                                ]}
+                              >
+                                <Sparkles
+                                  size={11}
+                                  strokeWidth={1.75}
+                                  color={tokens.semantic.warning.fg}
+                                />
+                                <Text
+                                  style={[
+                                    styles.badgeText,
+                                    { color: tokens.semantic.warning.fg },
+                                  ]}
+                                >
+                                  KI-Schätzung
+                                </Text>
+                              </View>
+                            ) : null}
+                          </View>
 
-                      <Text style={[styles.entryAmount, { color: tokens.inkSecondary }]}>
-                        {formatAmountLabelDe(
-                          entry.amountValue,
-                          entry.amountUnit,
-                          entry.amountUnit === 'serving' ? 'Portion' : null,
-                        )}
-                      </Text>
+                          <Text
+                            style={[styles.entryTitle, { color: tokens.inkBlack }]}
+                            numberOfLines={2}
+                          >
+                            {rep.itemName}
+                          </Text>
 
-                      <Text style={[styles.macroDetailLine, { color: tokens.inkMuted }]}>
-                        {formatDecimalDe(entry.proteinG, 0)} g Protein ·{' '}
-                        {formatDecimalDe(entry.carbsG, 0)} g Kohlenhydrate ·{' '}
-                        {formatDecimalDe(entry.fatG, 0)} g Fett
-                      </Text>
+                          <Text style={[styles.entryAmount, { color: tokens.inkSecondary }]}>
+                            {isStack ? `${group.count}× ` : ''}
+                            {formatAmountLabelDe(
+                              rep.amountValue,
+                              rep.amountUnit,
+                              rep.amountUnit === 'serving' ? 'Portion' : null,
+                            )}
+                          </Text>
+
+                          <Text style={[styles.macroDetailLine, { color: tokens.inkMuted }]}>
+                            {formatDecimalDe(group.totalProteinG, 0)} g Protein ·{' '}
+                            {formatDecimalDe(group.totalCarbsG, 0)} g Kohlenhydrate ·{' '}
+                            {formatDecimalDe(group.totalFatG, 0)} g Fett
+                          </Text>
+                        </View>
+
+                        <View style={styles.timelineRight}>
+                          <Text style={[styles.kcalValue, { color: tokens.inkBlack }]}>
+                            {Math.round(group.totalKcal)} kcal
+                          </Text>
+                          {isStack ? (
+                            <View style={styles.stackChevron}>
+                              {isExpanded ? (
+                                <ChevronUp
+                                  size={16}
+                                  strokeWidth={1.75}
+                                  color={tokens.inkMuted}
+                                />
+                              ) : (
+                                <ChevronDown
+                                  size={16}
+                                  strokeWidth={1.75}
+                                  color={tokens.inkMuted}
+                                />
+                              )}
+                            </View>
+                          ) : null}
+                        </View>
+                      </View>
+                    </Pressable>
+                  </SwipeToDuplicateRow>
+
+                  {isStack && !isExpanded ? (
+                    <View
+                      style={[
+                        styles.stackBackingStrip,
+                        {
+                          backgroundColor: tokens.inset,
+                          borderColor: tokens.hairline,
+                        },
+                      ]}
+                    />
+                  ) : null}
+
+                  {isStack && isExpanded ? (
+                    <View
+                      style={[
+                        styles.miniTimelineWrap,
+                        {
+                          backgroundColor: tokens.inset,
+                          borderBottomColor: tokens.hairline,
+                        },
+                      ]}
+                    >
+                      {group.entries.map((subEntry, subIdx) => {
+                        const subFirst = subIdx === 0;
+                        const subLast = subIdx === group.entries.length - 1;
+                        return (
+                          <SwipeToDuplicateRow
+                            key={subEntry.id}
+                            accessibilityLabel={`${subEntry.itemName} duplizieren`}
+                            accentFill={tokens.accent.accentFill}
+                            onAccentText={tokens.accent.onAccentText}
+                            onDuplicate={() => void handleDuplicateEntry(subEntry)}
+                          >
+                            <Pressable
+                              accessibilityRole="button"
+                              accessibilityLabel={`${subEntry.itemName} um ${formatLocalTimeHHMM(subEntry.loggedAt)} Uhr bearbeiten`}
+                              onPress={() => openEditSheet(subEntry)}
+                              style={({ pressed }) => [
+                                styles.miniTimelineRow,
+                                {
+                                  backgroundColor: pressed
+                                    ? tokens.card
+                                    : tokens.inset,
+                                },
+                              ]}
+                            >
+                              <View style={styles.miniGutter}>
+                                <View
+                                  style={[
+                                    styles.miniLineTop,
+                                    {
+                                      backgroundColor: subFirst
+                                        ? 'transparent'
+                                        : tokens.hairlineStrong,
+                                    },
+                                  ]}
+                                />
+                                <View
+                                  style={[
+                                    styles.miniDot,
+                                    {
+                                      backgroundColor: tokens.accent.accentFill,
+                                    },
+                                  ]}
+                                />
+                                <View
+                                  style={[
+                                    styles.miniLineBottom,
+                                    {
+                                      backgroundColor: subLast
+                                        ? 'transparent'
+                                        : tokens.hairlineStrong,
+                                    },
+                                  ]}
+                                />
+                              </View>
+                              <View
+                                style={[
+                                  styles.miniBody,
+                                  !subLast && {
+                                    borderBottomWidth: StyleSheet.hairlineWidth,
+                                    borderBottomColor: tokens.hairline,
+                                  },
+                                ]}
+                              >
+                                <Text
+                                  style={[
+                                    styles.timelineTime,
+                                    { color: tokens.inkSecondary },
+                                  ]}
+                                >
+                                  {formatLocalTimeHHMM(subEntry.loggedAt)} Uhr
+                                </Text>
+                                <Text
+                                  style={[
+                                    styles.monoCaption,
+                                    { color: tokens.inkBlack },
+                                  ]}
+                                >
+                                  {Math.round(subEntry.kcal)} kcal
+                                </Text>
+                              </View>
+                            </Pressable>
+                          </SwipeToDuplicateRow>
+                        );
+                      })}
                     </View>
-
-                    <View style={styles.timelineRight}>
-                      <Text style={[styles.kcalValue, { color: tokens.inkBlack }]}>
-                        {Math.round(entry.kcal)} kcal
-                      </Text>
-                    </View>
-                  </View>
-                </Pressable>
+                  ) : null}
+                </View>
               );
             })}
           </View>
@@ -722,6 +982,19 @@ export default function NutritionScreen() {
             disabled={savingEdit}
             onPress={() => void handleSaveEdit()}
           />
+          {editingEntry ? (
+            <ActionButton
+              variant="secondary"
+              icon={Copy}
+              label="Eintrag duplizieren"
+              disabled={savingEdit}
+              onPress={() => {
+                const target = editingEntry;
+                editSheetRef.current?.dismiss();
+                void handleDuplicateEntry(target);
+              }}
+            />
+          ) : null}
           <ActionButton
             variant="danger"
             icon={Trash2}
@@ -940,6 +1213,72 @@ const styles = StyleSheet.create({
   timelineRight: {
     alignItems: 'flex-end',
     paddingTop: 18,
+    gap: 4,
+  },
+  stackCountBadge: {
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+    borderRadius: radii.xs,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  stackChevron: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  stackBackingStrip: {
+    height: 4,
+    marginLeft: spacing.sm + 18 + spacing.xs + 6,
+    marginRight: SCREEN_MARGIN + 6,
+    borderBottomLeftRadius: radii.xs,
+    borderBottomRightRadius: radii.xs,
+    borderLeftWidth: StyleSheet.hairlineWidth,
+    borderRightWidth: StyleSheet.hairlineWidth,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  swipeDuplicateAction: {
+    width: 104,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+    paddingHorizontal: spacing.xs,
+  },
+  swipeDuplicateText: {
+    ...typography.caption,
+  },
+  miniTimelineWrap: {
+    paddingLeft: spacing.lg + spacing.xs,
+    paddingRight: SCREEN_MARGIN,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  miniTimelineRow: {
+    flexDirection: 'row',
+    alignItems: 'stretch',
+    minHeight: MIN_TOUCH_TARGET,
+  },
+  miniGutter: {
+    width: 16,
+    alignItems: 'center',
+    marginRight: spacing.xs,
+  },
+  miniLineTop: {
+    width: 1.5,
+    flex: 1,
+  },
+  miniDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 4,
+  },
+  miniLineBottom: {
+    width: 1.5,
+    flex: 1,
+  },
+  miniBody: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: spacing.xs,
   },
   kcalValue: {
     ...typography.monoData,

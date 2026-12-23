@@ -31,6 +31,14 @@ const WorkoutOngoingNotificationLayout = (
       ? ` · ${props.sideStatusLabel}`
       : '';
 
+  const subtitleText =
+    props.lastTimeLabel !== 'Letztes Mal: —'
+      ? `${props.lastTimeLabel}${sideSuffix}`
+      : `${props.targetLabel}${sideSuffix}`;
+
+  const elapsedSec = Math.max(0, Math.floor((Date.now() - props.workoutStartedAtMs) / 1000));
+  const elapsedLabel = `${Math.floor(elapsedSec / 60)}:${String(elapsedSec % 60).padStart(2, '0')}`;
+
   const timerText =
     props.timerKind !== 'none' && props.timerEndsAtMs !== null
       ? (() => {
@@ -40,7 +48,7 @@ const WorkoutOngoingNotificationLayout = (
           const ss = String(d.getSeconds()).padStart(2, '0');
           return `${props.timerLabel} bis ${hh}:${mm}:${ss}`;
         })()
-      : `${props.completedSetsTotal}/${props.totalSetsTotal} Sätze`;
+      : `Gesamt ${elapsedLabel}`;
 
   return {
     collapsed: (
@@ -70,8 +78,7 @@ const WorkoutOngoingNotificationLayout = (
             overflow="ellipsis"
             style={{ fontSize: 12 }}
           >
-            {props.setProgressLabel}
-            {sideSuffix} · {props.targetLabel}
+            {props.setProgressLabel} · {subtitleText}
           </Text>
         </Column>
         <Text
@@ -124,7 +131,7 @@ const WorkoutOngoingNotificationLayout = (
           color={muted}
           style={{ fontSize: 13 }}
         >
-          {props.targetLabel}
+          {subtitleText} · Gesamt {elapsedLabel}
         </Text>
 
         <Spacer modifiers={[height(6)]} />

@@ -93,6 +93,7 @@ export default function PlanEditorScreen() {
   const [upcomingDays, setUpcomingDays] = useState<ResolvedScheduleDay[]>([]);
   const [swapSelection, setSwapSelection] = useState<string[]>([]);
 
+  const [editorStep, setEditorStep] = useState<'templates' | 'cycle'>('cycle');
   const [saving, setSaving] = useState(false);
   const [swapping, setSwapping] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -152,6 +153,7 @@ export default function PlanEditorScreen() {
           }
         } else {
           setCycleStartDate(todayIso);
+          setEditorStep('templates');
         }
         setInitializedFromDb(true);
       }
@@ -244,6 +246,14 @@ export default function PlanEditorScreen() {
     }
     if (startDateInvalid) {
       setErrorMessage('Ungültiges Startdatum (Format: JJJJ-MM-TT).');
+      return;
+    }
+    if (templates.length === 0) {
+      setErrorMessage('Ohne Vorlagen kann kein Trainingsplan erstellt werden.');
+      return;
+    }
+    if (!slots.some((s) => s.slotType === 'workout')) {
+      setErrorMessage('Füge mindestens eine Trainingsvorlage zum Zyklus hinzu.');
       return;
     }
 
@@ -340,6 +350,126 @@ export default function PlanEditorScreen() {
             icon={CheckCircle2}
             label="Gespeichert"
             description={successMessage}
+          />
+        ) : null}
+
+        {!hasExistingPlan && templates.length === 0 && initializedFromDb ? (
+          <HairlineCard>
+            <View style={styles.section}>
+              <Text style={[styles.sectionTitle, { color: tokens.inkBlack }]}>
+                Zuerst Vorlagen erstellen
+              </Text>
+              <Text style={[styles.bodySm, { color: tokens.inkSecondary }]}>
+                Ohne Vorlagen kann kein Trainingsplan erstellt werden. Lege
+                zuerst mindestens eine Trainingsvorlage an.
+              </Text>
+              <ActionButton
+                variant="primary"
+                icon={CalendarPlus}
+                label="Zu den Vorlagen"
+                onPress={() => router.replace('/(tabs)/workout')}
+              />
+            </View>
+          </HairlineCard>
+        ) : editorStep === 'templates' && !hasExistingPlan ? (
+          <HairlineCard>
+            <View style={styles.section}>
+              <Text style={[styles.sectionTitle, { color: tokens.inkBlack }]}>
+                Deine Vorlagen ({templates.length})
+              </Text>
+              <Text style={[styles.bodySm, { color: tokens.inkSecondary }]}>
+                Wähle die Vorlagen aus, die in deinem neuen Trainingsplan
+                vorkommen sollen.
+              </Text>
+              <View style={styles.slotsList}>
+                {templates.map((tpl) => {
+                  const countInCycle = slots.filter(
+                    (s) => s.slotType === 'workout' && s.templateId === tpl.id,
+                  ).length;
+                  return (
+                    <Pressable
+                      key={tpl.id}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Vorlage ${tpl.name} zum Zyklus hinzufügen`}
+                      onPress={() =>
+                        setSlots((prev) => [
+                          ...prev,
+                          {
+                            key: nextSlotKey(),
+                            slotType: 'workout',
+                            templateId: tpl.id,
+                          },
+                        ])
+                      }
+                      style={({ pressed }) => [
+                        styles.slotRow,
+                        {
+                          backgroundColor:
+                            countInCycle > 0
+                              ? tokens.accent.accentSubtleBg
+                              : tokens.inset,
+                          borderColor:
+                            countInCycle > 0
+                              ? tokens.accent.accentBorder
+                              : tokens.hairlineStrong,
+                          opacity: pressed ? 0.8 : 1,
+                        },
+                      ]}
+                    >
+                      <View style={styles.slotLabelCol}>
+                        <Text
+                          style={[styles.slotTitle, { color: tokens.inkBlack }]}
+                          numberOfLines={1}
+                        >
+                          {tpl.name}
+                        </Text>
+                        <Text
+                          style={[
+                            styles.slotMeta,
+                            { color: tokens.inkSecondary },
+                          ]}
+                        >
+                          {tpl.exerciseCount}{' '}
+                          {tpl.exerciseCount === 1 ? 'Übung' : 'Übungen'}
+                          {countInCycle > 0
+                            ? ` · ${countInCycle}× im Zyklus`
+                            : ''}
+                        </Text>
+                      </View>
+                      <Plus
+                        size={18}
+                        strokeWidth={1.75}
+                        color={tokens.accent.accentText}
+                      />
+                    </Pressable>
+                  );
+                })}
+              </View>
+              <ActionButton
+                variant="primary"
+                label={
+                  slots.length > 0
+                    ? `Weiter zum Zyklus (${slots.length})`
+                    : 'Weiter zum Zyklus'
+                }
+                disabled={slots.length === 0}
+                onPress={() => setEditorStep('cycle')}
+              />
+              <ActionButton
+                variant="secondary"
+                icon={CalendarPlus}
+                label="Neue Vorlage erstellen"
+                onPress={() => router.push('/(tabs)/workout')}
+              />
+            </View>
+          </HairlineCard>
+        ) : (
+        <>
+        {!hasExistingPlan ? (
+          <ActionButton
+            variant="secondary"
+            label={`Alle Vorlagen anzeigen (${templates.length})`}
+            onPress={() => setEditorStep('templates')}
           />
         ) : null}
 
@@ -715,6 +845,8 @@ export default function PlanEditorScreen() {
             </View>
           </HairlineCard>
         ) : null}
+        </>
+        )}
       </ScrollView>
 
       <BottomSheetShell ref={templateSheetRef} title="Vorlage wählen">

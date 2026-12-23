@@ -928,6 +928,112 @@ export async function updateNutritionEntry(
   refreshNutritionWidgetInBackground(userId);
 }
 
+export async function duplicateNutritionEntry(
+  userId: string,
+  sourceEntryId: string,
+  nowMs: number = Date.now(),
+): Promise<NutritionEntryRecord> {
+  const rows = await db
+    .select()
+    .from(nutritionEntries)
+    .where(
+      and(
+        eq(nutritionEntries.id, sourceEntryId),
+        eq(nutritionEntries.userId, userId),
+        isNull(nutritionEntries.deletedAt),
+      ),
+    )
+    .limit(1);
+
+  const source = rows[0];
+  if (!source) {
+    throw new Error('Eintrag wurde nicht gefunden.');
+  }
+
+  const newId = generateId();
+  const isToday = source.logicalDate === computeLogicalDate(nowMs);
+  const nextLoggedAt = isToday
+    ? Math.max(source.loggedAt + 1000, nowMs)
+    : source.loggedAt + 1000;
+
+  await runInTransaction(async () => {
+    await db.insert(nutritionEntries).values({
+      id: newId,
+      userId,
+      foodItemId: source.foodItemId,
+      itemName: source.itemName,
+      brandSnapshot: source.brandSnapshot,
+      amountValue: source.amountValue,
+      amountUnit: source.amountUnit,
+      gramsEquivalent: source.gramsEquivalent,
+      kcal: source.kcal,
+      proteinG: source.proteinG,
+      carbsG: source.carbsG,
+      fatG: source.fatG,
+      source: source.source,
+      verificationStatus: source.verificationStatus,
+      loggedAt: nextLoggedAt,
+      logicalDate: source.logicalDate,
+      createdAt: nowMs,
+      updatedAt: nowMs,
+      deletedAt: null,
+    });
+
+    await enqueueOutboxItem(db, {
+      userId,
+      tableName: 'nutrition_entries',
+      recordId: newId,
+      operation: 'upsert',
+      structural: true,
+      nowMs,
+      row: {
+        id: newId,
+        user_id: userId,
+        food_item_id: source.foodItemId,
+        item_name: source.itemName,
+        brand_snapshot: source.brandSnapshot,
+        amount_value: source.amountValue,
+        amount_unit: source.amountUnit,
+        grams_equivalent: source.gramsEquivalent,
+        kcal: source.kcal,
+        protein_g: source.proteinG,
+        carbs_g: source.carbsG,
+        fat_g: source.fatG,
+        source: source.source,
+        verification_status: source.verificationStatus,
+        logged_at: nextLoggedAt,
+        logical_date: source.logicalDate,
+        created_at: nowMs,
+        updated_at: nowMs,
+        deleted_at: null,
+      },
+    });
+  });
+
+  triggerBackgroundSync(userId);
+  refreshNutritionWidgetInBackground(userId);
+
+  return {
+    id: newId,
+    userId,
+    foodItemId: source.foodItemId,
+    itemName: source.itemName,
+    brandSnapshot: source.brandSnapshot,
+    amountValue: source.amountValue,
+    amountUnit: source.amountUnit,
+    gramsEquivalent: source.gramsEquivalent,
+    kcal: source.kcal,
+    proteinG: source.proteinG,
+    carbsG: source.carbsG,
+    fatG: source.fatG,
+    source: source.source,
+    verificationStatus: source.verificationStatus,
+    loggedAt: nextLoggedAt,
+    logicalDate: source.logicalDate,
+    updatedAt: nowMs,
+  };
+}
+
 export async function deleteNutritionEntry(
   userId: string,
   entryId: string,

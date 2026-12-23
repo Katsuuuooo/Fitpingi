@@ -51,10 +51,13 @@ import {
 } from '@/domain/workouts/priorMatching';
 import {
   getExerciseNotesMap,
+  isSessionPendingStart,
   MMKV_KEYS,
   setExerciseNotesMap,
+  setPendingStartSessionId,
   userStateStorage,
 } from '@/storage/mmkv';
+import { emitActiveWorkoutChanged } from './activeWorkoutEvents';
 import { enqueueOutboxItem, nextMonotonicUpdatedAt } from '@/sync/outbox';
 import { triggerBackgroundSync } from '@/sync/syncEngine';
 
@@ -165,6 +168,11 @@ function refreshLiveWorkoutInBackground(userId: string): void {
   if (liveWorkoutDebounceTimer !== null) {
     clearTimeout(liveWorkoutDebounceTimer);
     liveWorkoutDebounceTimer = null;
+  }
+  emitActiveWorkoutChanged();
+  const activeId = userStateStorage.getString(MMKV_KEYS.userState.activeSessionId);
+  if (isSessionPendingStart(activeId)) {
+    return;
   }
   void import('@/features/widgets/liveWorkoutBridge')
     .then((mod) => mod.syncActiveWorkoutLiveSurfaceForUser(userId))
@@ -921,9 +929,9 @@ export async function startFreeSession(
   });
 
   userStateStorage.set(MMKV_KEYS.userState.activeSessionId, id);
+  setPendingStartSessionId(id);
   triggerBackgroundSync(userId);
-  initLiveShareDefaultIfOptedIn(id);
-  refreshLiveWorkoutInBackground(userId);
+  emitActiveWorkoutChanged();
   refreshTrainingWidgetInBackground(userId);
   return id;
 }
@@ -1116,14 +1124,81 @@ export async function startSessionFromTemplate(
   });
 
   userStateStorage.set(MMKV_KEYS.userState.activeSessionId, sessionId);
+  setPendingStartSessionId(sessionId);
   triggerBackgroundSync(userId);
   void import('@/features/reminders/reminderService')
     .then((mod) => mod.syncPreworkoutReminders(userId))
     .catch(() => undefined);
+  emitActiveWorkoutChanged();
+  refreshTrainingWidgetInBackground(userId);
+  return sessionId;
+}
+
+/**
+ * Transitions a newly prepared workout session out of preview mode when the
+ * user explicitly taps "Start": resets `startedAt` to `nowMs`, clears the
+ * pending-start flag, and starts Live Activity / live sharing / global bar.
+ */
+export async function beginActiveSession(
+  userId: string,
+  sessionId: string,
+  nowMs: number = Date.now(),
+): Promise<void> {
+  const logicalDate = computeLogicalDate(nowMs);
+  let updated = false;
+
+  await runInTransaction(async () => {
+    const rows = await db
+      .select()
+      .from(workoutSessions)
+      .where(
+        and(
+          eq(workoutSessions.id, sessionId),
+          eq(workoutSessions.userId, userId),
+          eq(workoutSessions.status, 'in_progress'),
+          isNull(workoutSessions.deletedAt),
+        ),
+      )
+      .limit(1);
+    if (rows.length === 0) {
+      return;
+    }
+    const row = rows[0];
+    const ts = nextMonotonicUpdatedAt(row.updatedAt, nowMs);
+    await db
+      .update(workoutSessions)
+      .set({
+        startedAt: nowMs,
+        logicalDate,
+        updatedAt: ts,
+      })
+      .where(eq(workoutSessions.id, sessionId));
+    await enqueueOutboxItem(db, {
+      userId,
+      tableName: 'workout_sessions',
+      recordId: row.id,
+      operation: 'upsert',
+      structural: true,
+      nowMs,
+      row: sessionToRow(row, {
+        started_at: nowMs,
+        logical_date: logicalDate,
+        updated_at: ts,
+      }),
+    });
+    updated = true;
+  });
+
+  if (!updated) {
+    return;
+  }
+
+  userStateStorage.set(MMKV_KEYS.userState.activeSessionId, sessionId);
+  setPendingStartSessionId(null);
+  triggerBackgroundSync(userId);
   initLiveShareDefaultIfOptedIn(sessionId);
   refreshLiveWorkoutInBackground(userId);
   refreshTrainingWidgetInBackground(userId);
-  return sessionId;
 }
 
 export async function addExerciseToSession(
@@ -2543,6 +2618,8 @@ export async function completeSession(
   }
 
   userStateStorage.remove(MMKV_KEYS.userState.activeSessionId);
+  setPendingStartSessionId(null);
+  emitActiveWorkoutChanged();
   triggerBackgroundSync(userId);
   void import('@/features/reminders/reminderService')
     .then((mod) => mod.syncPreworkoutReminders(userId))
@@ -2604,6 +2681,8 @@ export async function discardSession(
   });
 
   userStateStorage.remove(MMKV_KEYS.userState.activeSessionId);
+  setPendingStartSessionId(null);
+  emitActiveWorkoutChanged();
   triggerBackgroundSync(userId);
   void import('@/features/reminders/reminderService')
     .then((mod) => mod.syncPreworkoutReminders(userId))

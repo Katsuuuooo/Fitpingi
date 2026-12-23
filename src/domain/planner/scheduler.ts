@@ -407,7 +407,11 @@ function findMatchingSession(
     if (s.status !== 'completed' && s.status !== 'in_progress') {
       continue;
     }
-    // Free workouts (`templateId === null && planRevisionId === null`) never match.
+    // Free workouts and detached "Training nach Plan" sessions
+    // (`planRevisionId === null && planSlotIndex === null`) never affect the cycle.
+    if (s.planRevisionId === null && s.planSlotIndex === null) {
+      continue;
+    }
     const matchesByPlanLink =
       sourceRevisionId !== null &&
       slotIndex !== null &&

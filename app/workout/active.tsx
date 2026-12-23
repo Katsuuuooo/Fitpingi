@@ -11,6 +11,7 @@ import {
   Info,
   Minus,
   MoreHorizontal,
+  Play,
   Plus,
   Radio,
   RefreshCw,
@@ -58,7 +59,6 @@ import type { ExerciseSource, SetType, SideMode, TimerKind } from '@/db/schema';
 import { MUSCLE_LABELS_DE } from '@/domain/muscles';
 import {
   applyStepperDelta,
-  countExerciseSetProgress,
   getSplitCompletionEvent,
   nextCouplingMode,
   type SplitEditableField,
@@ -91,12 +91,11 @@ import {
 import {
   addExerciseToSession,
   addSetToSessionExercise,
+  beginActiveSession,
   clearExerciseNote,
-  completeSession,
   copyPriorToSet,
   discardSession,
   getActiveSession,
-  hasTemplateDivergence,
   removeExerciseFromSession,
   removeSetBlockFromSessionExercise,
   reorderSessionExercises,
@@ -111,6 +110,8 @@ import {
   type ActiveSessionDetail,
   type ActiveSetRecord,
 } from '@/features/workouts/workoutRepo';
+import { promptFinishActiveWorkout } from '@/features/workouts/finishWorkoutFlow';
+import { isSessionPendingStart } from '@/storage/mmkv';
 import { MIN_TOUCH_TARGET, radii, SCREEN_MARGIN, spacing } from '@/theme/tokens';
 import { useTheme } from '@/theme/ThemeProvider';
 import { typography } from '@/theme/typography';
@@ -203,9 +204,6 @@ export default function ActiveWorkoutScreen() {
     null,
   );
   const cheerTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const timerScrubTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(
-    null,
-  );
   const exerciseRestTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(
     null,
   );
@@ -220,9 +218,6 @@ export default function ActiveWorkoutScreen() {
 
   useEffect(() => {
     return () => {
-      if (timerScrubTimeoutRef.current !== null) {
-        clearTimeout(timerScrubTimeoutRef.current);
-      }
       if (exerciseRestTimeoutRef.current !== null) {
         clearTimeout(exerciseRestTimeoutRef.current);
       }
@@ -366,16 +361,19 @@ export default function ActiveWorkoutScreen() {
     }
   }, [liveShareBusy, liveShared, session, userId]);
 
+  const isPendingStart =
+    session !== null && isSessionPendingStart(session.id);
+
   // Live session elapsed clock + rest-timer visibility clock.
   useEffect(() => {
-    if (!session) return;
+    if (!session || isPendingStart) return;
     const timer = setInterval(() => {
       const now = Date.now();
       setClockMs(now);
       setElapsedSec(Math.max(0, Math.floor((now - session.startedAt) / 1000)));
     }, 1000);
     return () => clearInterval(timer);
-  }, [session]);
+  }, [isPendingStart, session]);
 
   useEffect(() => {
     const showSub = Keyboard.addListener('keyboardDidShow', () =>
@@ -391,6 +389,28 @@ export default function ActiveWorkoutScreen() {
     };
   }, []);
 
+  const handleBeginWorkout = useCallback(async () => {
+    if (!userId || !session || busy) return;
+    setBusy(true);
+    try {
+      await beginActiveSession(userId, session.id);
+      setElapsedSec(0);
+      void Haptics.notificationAsync(
+        Haptics.NotificationFeedbackType.Success,
+      ).catch(() => undefined);
+      await reload();
+    } catch (error) {
+      Alert.alert(
+        'Fehler',
+        error instanceof Error
+          ? error.message
+          : 'Training konnte nicht gestartet werden.',
+      );
+    } finally {
+      setBusy(false);
+    }
+  }, [busy, reload, session, userId]);
+
   const startTimer = useCallback(
     async (
       seconds: number,
@@ -399,10 +419,6 @@ export default function ActiveWorkoutScreen() {
       exerciseName: string,
     ) => {
       if (!userId || !session) return;
-      if (timerScrubTimeoutRef.current !== null) {
-        clearTimeout(timerScrubTimeoutRef.current);
-        timerScrubTimeoutRef.current = null;
-      }
       if (seconds <= 0) {
         await cancelRestTimerNotification();
         await updateSessionTimerState(userId, session.id, {
@@ -429,10 +445,6 @@ export default function ActiveWorkoutScreen() {
 
   const handleSkipTimer = useCallback(async () => {
     if (!userId || !session) return;
-    if (timerScrubTimeoutRef.current !== null) {
-      clearTimeout(timerScrubTimeoutRef.current);
-      timerScrubTimeoutRef.current = null;
-    }
     await cancelRestTimerNotification();
     await updateSessionTimerState(userId, session.id, {
       timerEndsAtMs: null,
@@ -466,62 +478,6 @@ export default function ActiveWorkoutScreen() {
       });
       void scheduleRestTimerNotification(nextEndsAt, kind, session.title);
       await reload();
-    },
-    [handleSkipTimer, reload, session, userId],
-  );
-
-  const handleSetTimerSeconds = useCallback(
-    (nextSeconds: number) => {
-      if (!userId || !session) return;
-      const clamped = Math.max(
-        0,
-        Math.min(300, Math.round(nextSeconds / 5) * 5),
-      );
-      if (timerScrubTimeoutRef.current !== null) {
-        clearTimeout(timerScrubTimeoutRef.current);
-      }
-      const sessionId = session.id;
-      const sessionTitle = session.title;
-      const activeSetId = session.timerActiveSetId;
-      const kind = session.timerKind ?? 'rest';
-      const prevTotal = session.timerTotalSeconds;
-
-      if (clamped > 0) {
-        const now = Date.now();
-        const optimisticEndsAt = now + clamped * 1000;
-        const optimisticTotal = Math.max(prevTotal ?? clamped, clamped);
-        setSession((prev) =>
-          prev && prev.id === sessionId
-            ? {
-                ...prev,
-                timerEndsAtMs: optimisticEndsAt,
-                timerTotalSeconds: optimisticTotal,
-              }
-            : prev,
-        );
-      }
-
-      timerScrubTimeoutRef.current = setTimeout(() => {
-        timerScrubTimeoutRef.current = null;
-        if (clamped <= 0) {
-          void handleSkipTimer();
-          return;
-        }
-        const now = Date.now();
-        const nextEndsAt = now + clamped * 1000;
-        const nextTotal = Math.max(prevTotal ?? clamped, clamped);
-        void updateSessionTimerState(userId, sessionId, {
-          timerEndsAtMs: nextEndsAt,
-          timerTotalSeconds: nextTotal,
-          timerActiveSetId: activeSetId,
-          timerKind: kind,
-        })
-          .then(() => {
-            void scheduleRestTimerNotification(nextEndsAt, kind, sessionTitle);
-            return reload();
-          })
-          .catch(() => undefined);
-      }, 180);
     },
     [handleSkipTimer, reload, session, userId],
   );
@@ -674,10 +630,6 @@ export default function ActiveWorkoutScreen() {
 
   const handleTimerComplete = useCallback(async () => {
     if (!userId || !session) return;
-    if (timerScrubTimeoutRef.current !== null) {
-      clearTimeout(timerScrubTimeoutRef.current);
-      timerScrubTimeoutRef.current = null;
-    }
     await cancelRestTimerNotification();
     playForegroundRestCompleteCue();
     await updateSessionTimerState(userId, session.id, {
@@ -695,6 +647,20 @@ export default function ActiveWorkoutScreen() {
     nextCompleted: boolean,
   ) => {
     if (!userId) return;
+    if (isPendingStart) {
+      Alert.alert(
+        'Training noch nicht gestartet',
+        'Tippe zuerst auf Start, um das Training zu beginnen.',
+        [
+          { text: 'Abbrechen', style: 'cancel' },
+          {
+            text: 'Jetzt starten',
+            onPress: () => void handleBeginWorkout(),
+          },
+        ],
+      );
+      return;
+    }
     await toggleSetCompletion(userId, s.id, nextCompleted);
     if (nextCompleted) {
       const restSec = resolveRestSeconds({
@@ -718,6 +684,20 @@ export default function ActiveWorkoutScreen() {
     nextCompleted: boolean,
   ) => {
     if (!userId) return;
+    if (isPendingStart) {
+      Alert.alert(
+        'Training noch nicht gestartet',
+        'Tippe zuerst auf Start, um das Training zu beginnen.',
+        [
+          { text: 'Abbrechen', style: 'cancel' },
+          {
+            text: 'Jetzt starten',
+            onPress: () => void handleBeginWorkout(),
+          },
+        ],
+      );
+      return;
+    }
     await toggleSetCompletion(userId, setId, nextCompleted);
     const event = getSplitCompletionEvent(
       left.isCompleted,
@@ -818,57 +798,14 @@ export default function ActiveWorkoutScreen() {
 
   const handleFinishPress = async () => {
     if (!userId || !session || busy) return;
-    setBusy(true);
-    try {
-      const diverged = await hasTemplateDivergence(userId, session.id);
-      if (diverged && session.templateId) {
-        setBusy(false);
-        Alert.alert(
-          'Änderungen speichern?',
-          'Änderungen auch im Template speichern?',
-          [
-            { text: 'Abbrechen', style: 'cancel' },
-            {
-              text: 'Nur Training beenden',
-              onPress: () => {
-                void finalizeSession(false);
-              },
-            },
-            {
-              text: 'Im Template speichern',
-              onPress: () => {
-                void finalizeSession(true);
-              },
-            },
-          ],
-        );
-        return;
-      }
-      await finalizeSession(false);
-    } catch (error) {
-      setBusy(false);
-      Alert.alert(
-        'Fehler',
-        error instanceof Error ? error.message : 'Abschließen fehlgeschlagen.',
-      );
-    }
-  };
-
-  const finalizeSession = async (saveChangesToTemplate: boolean) => {
-    if (!userId || !session) return;
-    setBusy(true);
-    try {
-      await cancelRestTimerNotification();
-      await completeSession(userId, session.id, { saveChangesToTemplate });
-      router.replace(`/workout/summary/${session.id}`);
-    } catch (error) {
-      Alert.alert(
-        'Fehler',
-        error instanceof Error ? error.message : 'Abschließen fehlgeschlagen.',
-      );
-    } finally {
-      setBusy(false);
-    }
+    await promptFinishActiveWorkout({
+      userId,
+      session,
+      onBusyChange: setBusy,
+      onFinished: (sessionId) => {
+        router.replace(`/workout/summary/${sessionId}`);
+      },
+    });
   };
 
   const handleDiscard = () => {
@@ -931,7 +868,9 @@ export default function ActiveWorkoutScreen() {
             {session.title}
           </Text>
           <Text style={[styles.durationText, { color: tokens.inkMuted }]}>
-            {formatRestDuration(elapsedSec)} · {session.logicalDate}
+            {isPendingStart
+              ? 'Bereit · noch nicht gestartet'
+              : `${formatRestDuration(elapsedSec)} · ${session.logicalDate}`}
           </Text>
         </View>
         <View style={styles.headerActions}>
@@ -943,7 +882,7 @@ export default function ActiveWorkoutScreen() {
                 : 'Dieses Training live mit Freunden teilen'
             }
             accessibilityState={{ selected: liveShared }}
-            disabled={liveShareBusy}
+            disabled={liveShareBusy || isPendingStart}
             onPress={() => void handleToggleLiveShare()}
             style={({ pressed }) => [
               styles.liveChip,
@@ -954,7 +893,7 @@ export default function ActiveWorkoutScreen() {
                 borderColor: liveShared
                   ? tokens.accent.accentBorder
                   : tokens.hairlineStrong,
-                opacity: pressed || liveShareBusy ? 0.75 : 1,
+                opacity: pressed || liveShareBusy || isPendingStart ? 0.55 : 1,
               },
             ]}
           >
@@ -975,29 +914,95 @@ export default function ActiveWorkoutScreen() {
             </Text>
           </Pressable>
 
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Training beenden"
-            disabled={busy}
-            onPress={() => void handleFinishPress()}
-            style={({ pressed }) => [
-              styles.finishBtn,
-              {
-                backgroundColor: tokens.accent.accentFill,
-                borderColor: tokens.accent.accentBorder,
-                opacity: pressed || busy ? 0.8 : 1,
-              },
-            ]}
-          >
-            <Check size={16} strokeWidth={2.25} color={tokens.accent.onAccentText} />
-            <Text
-              style={[styles.finishText, { color: tokens.accent.onAccentText }]}
+          {isPendingStart ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Training starten"
+              disabled={busy}
+              onPress={() => void handleBeginWorkout()}
+              style={({ pressed }) => [
+                styles.finishBtn,
+                {
+                  backgroundColor: tokens.accent.accentFill,
+                  borderColor: tokens.accent.accentBorder,
+                  opacity: pressed || busy ? 0.8 : 1,
+                },
+              ]}
             >
-              Beenden
-            </Text>
-          </Pressable>
+              <Play size={16} strokeWidth={2.25} color={tokens.accent.onAccentText} />
+              <Text
+                style={[styles.finishText, { color: tokens.accent.onAccentText }]}
+              >
+                Start
+              </Text>
+            </Pressable>
+          ) : (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Training beenden"
+              disabled={busy}
+              onPress={() => void handleFinishPress()}
+              style={({ pressed }) => [
+                styles.finishBtn,
+                {
+                  backgroundColor: tokens.accent.accentFill,
+                  borderColor: tokens.accent.accentBorder,
+                  opacity: pressed || busy ? 0.8 : 1,
+                },
+              ]}
+            >
+              <Check size={16} strokeWidth={2.25} color={tokens.accent.onAccentText} />
+              <Text
+                style={[styles.finishText, { color: tokens.accent.onAccentText }]}
+              >
+                Beenden
+              </Text>
+            </Pressable>
+          )}
         </View>
       </View>
+
+      {isPendingStart ? (
+        <View
+          style={[
+            styles.pinnedTimerWrap,
+            {
+              backgroundColor: tokens.accent.accentSubtleBg,
+              borderBottomColor: tokens.accent.accentBorder,
+            },
+          ]}
+        >
+          <ActionButton
+            variant="primary"
+            icon={Play}
+            label="Training starten"
+            loading={busy}
+            onPress={() => void handleBeginWorkout()}
+          />
+          <Text style={[styles.caption, { color: tokens.ink, textAlign: 'center' }]}>
+            Die Trainingszeit und Live-Anzeige starten erst nach Druck auf „Start“.
+          </Text>
+        </View>
+      ) : session.timerEndsAtMs && session.timerEndsAtMs > clockMs ? (
+        <View
+          style={[
+            styles.pinnedTimerWrap,
+            {
+              backgroundColor: tokens.canvas,
+              borderBottomColor: tokens.hairline,
+            },
+          ]}
+        >
+          <StickyRestTimer
+            endsAtMs={session.timerEndsAtMs}
+            totalSeconds={session.timerTotalSeconds ?? 120}
+            kind={session.timerKind ?? 'rest'}
+            onAdjust={(d) => void handleAdjustTimer(d)}
+            onSkip={() => void handleSkipTimer()}
+            onComplete={() => void handleTimerComplete()}
+          />
+        </View>
+      ) : null}
 
       {activeCheer ? (
         <Animated.View
@@ -1041,20 +1046,7 @@ export default function ActiveWorkoutScreen() {
         ]}
         keyboardShouldPersistTaps="handled"
       >
-        {session.timerEndsAtMs && session.timerEndsAtMs > clockMs ? (
-          <StickyRestTimer
-            endsAtMs={session.timerEndsAtMs}
-            totalSeconds={session.timerTotalSeconds ?? 120}
-            kind={session.timerKind ?? 'rest'}
-            onSetSeconds={handleSetTimerSeconds}
-            onAdjust={(d) => void handleAdjustTimer(d)}
-            onSkip={() => void handleSkipTimer()}
-            onComplete={() => void handleTimerComplete()}
-          />
-        ) : null}
-
         {session.exercises.map((ex, exIdx) => {
-          const progress = countExerciseSetProgress(ex.sets, ex.sideMode);
           const isCollapsed = Boolean(collapsedByExId[ex.id]);
           const collapsedSummary = formatCollapsedExerciseSummary({
             sets: ex.sets,
@@ -1146,12 +1138,11 @@ export default function ActiveWorkoutScreen() {
                       </>
                     ) : (
                       <>
-                        <Text style={[styles.monoMeta, { color: tokens.inkMuted }]}>
-                          Satz {progress.completedSets}/{progress.totalSets}
-                          {ex.volumeKg !== null
-                            ? ` · ${String(ex.volumeKg).replace('.', ',')} kg Volumen`
-                            : ''}
-                        </Text>
+                        {ex.volumeKg !== null ? (
+                          <Text style={[styles.monoMeta, { color: tokens.inkMuted }]}>
+                            {String(ex.volumeKg).replace('.', ',')} kg Volumen
+                          </Text>
+                        ) : null}
                         {ex.primaryMuscles.length > 0 ? (
                           <View style={styles.muscleRow}>
                             {ex.primaryMuscles.slice(0, 3).map((m) => (
@@ -1311,9 +1302,15 @@ export default function ActiveWorkoutScreen() {
                     {/* Set table with strict column headers */}
                     <View>
                       {ex.sideMode === 'unilateral_split' ? (
-                        <SplitSetTableHeader loadMode={ex.loadMode} />
+                        <SplitSetTableHeader
+                          loadMode={ex.loadMode}
+                          hideSetNumber
+                        />
                       ) : (
-                        <BilateralSetTableHeader loadMode={ex.loadMode} />
+                        <BilateralSetTableHeader
+                          loadMode={ex.loadMode}
+                          hideSetNumber
+                        />
                       )}
 
                       {blockNumbers.map((setNumber) => {
@@ -1338,6 +1335,7 @@ export default function ActiveWorkoutScreen() {
                               setType={left.setType}
                               loadMode={ex.loadMode}
                               resolvedRestSeconds={restSec}
+                              hideSetNumber
                               left={left}
                               right={right}
                               onCycleSetType={() =>
@@ -1415,6 +1413,7 @@ export default function ActiveWorkoutScreen() {
                             isCompleted={single.isCompleted}
                             prior={single.prior}
                             resolvedRestSeconds={restSec}
+                            hideSetNumber
                             onCycleSetType={() =>
                               void updateSetBlockTypeOrRest(
                                 userId!,
@@ -1572,7 +1571,7 @@ export default function ActiveWorkoutScreen() {
           <Text
             style={[styles.discardText, { color: tokens.semantic.error.fg }]}
           >
-            Training verwerfen
+            {isPendingStart ? 'Vorbereitung abbrechen' : 'Training verwerfen'}
           </Text>
         </Pressable>
       </ScrollView>
@@ -2086,6 +2085,12 @@ const styles = StyleSheet.create({
   },
   finishText: {
     ...typography.label,
+  },
+  pinnedTimerWrap: {
+    paddingHorizontal: SCREEN_MARGIN,
+    paddingVertical: spacing.xs,
+    borderBottomWidth: 1,
+    gap: spacing.xs,
   },
   content: {
     padding: SCREEN_MARGIN,

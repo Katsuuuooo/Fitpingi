@@ -6,9 +6,11 @@ import {
   buildNutritionWidgetSnapshot,
   buildTrainingWidgetSnapshot,
   buildWorkoutLiveActivitySnapshot,
+  countRemainingWorkoutSets,
   createEmptyNutritionWidgetProps,
   createEmptyTrainingWidgetProps,
   formatTargetMusclesSummary,
+  resolveFocusedLiveExercise,
 } from '../../src/domain/widgets/widgetSnapshots';
 
 function makeResolvedDay(
@@ -178,71 +180,85 @@ describe('buildTrainingWidgetSnapshot & formatTargetMusclesSummary', () => {
 describe('buildWorkoutLiveActivitySnapshot & Android ongoing copy', () => {
   const nowMs = 1_766_300_000_000;
 
-  it('tracks bilateral set progress, active rest countdown, and Android copy', () => {
+  it('tracks bilateral set progress, active rest countdown, last-time prior, elapsed time, and Android copy', () => {
+    const startedAtMs = nowMs - 1_500_000;
+    const exercises = [
+      {
+        id: 'ex-1',
+        exerciseNameSnapshot: 'Bankdrücken',
+        loadMode: 'external_weight' as const,
+        sideMode: 'bilateral' as const,
+        sets: [
+          {
+            id: 's1',
+            setNumber: 1,
+            side: 'both' as const,
+            weightKg: 80,
+            reps: 8,
+            isCompleted: true,
+            prior: { weightKg: 77.5, reps: 8 },
+          },
+          {
+            id: 's2',
+            setNumber: 2,
+            side: 'both' as const,
+            weightKg: 82.5,
+            reps: 8,
+            isCompleted: false,
+            prior: { weightKg: 80, reps: 8 },
+          },
+          {
+            id: 's3',
+            setNumber: 3,
+            side: 'both' as const,
+            weightKg: 82.5,
+            reps: 8,
+            isCompleted: false,
+            prior: { weightKg: 80, reps: 7 },
+          },
+        ],
+      },
+    ];
     const props = buildWorkoutLiveActivitySnapshot({
       sessionId: 'sess-1',
       workoutTitle: 'Push A',
+      workoutStartedAtMs: startedAtMs,
+      exerciseImageUri: 'file:///app-group/live_ex_bench.webp',
       timerKind: 'rest',
       timerEndsAtMs: nowMs + 75_000,
       timerTotalSeconds: 120,
       nowMs,
-      exercises: [
-        {
-          id: 'ex-1',
-          exerciseNameSnapshot: 'Bankdrücken',
-          loadMode: 'external_weight',
-          sideMode: 'bilateral',
-          sets: [
-            {
-              id: 's1',
-              setNumber: 1,
-              side: 'both',
-              weightKg: 80,
-              reps: 8,
-              isCompleted: true,
-            },
-            {
-              id: 's2',
-              setNumber: 2,
-              side: 'both',
-              weightKg: 82.5,
-              reps: 8,
-              isCompleted: false,
-            },
-            {
-              id: 's3',
-              setNumber: 3,
-              side: 'both',
-              weightKg: 82.5,
-              reps: 8,
-              isCompleted: false,
-            },
-          ],
-        },
-      ],
+      exercises,
     });
 
+    expect(props.workoutStartedAtMs).toBe(startedAtMs);
+    expect(props.exerciseImageUri).toBe('file:///app-group/live_ex_bench.webp');
     expect(props.exerciseName).toBe('Bankdrücken');
     expect(props.setProgressLabel).toBe('Satz 2/3');
     expect(props.sideStatusLabel).toBe('Beidseitig');
     expect(props.targetLabel).toBe('82,5 kg × 8 Wdh');
+    expect(props.lastTimeLabel).toBe('Letztes Mal: 80 kg × 8 Wdh');
     expect(props.timerKind).toBe('rest');
     expect(props.timerLabel).toBe('Satzpause');
     expect(props.timerEndsAtMs).toBe(nowMs + 75_000);
     expect(props.timerStartedAtMs).toBe(nowMs - 45_000);
     expect(props.completedSetsTotal).toBe(1);
     expect(props.totalSetsTotal).toBe(3);
+    expect(countRemainingWorkoutSets(exercises)).toBe(2);
+    expect(resolveFocusedLiveExercise(exercises)?.id).toBe('ex-1');
 
     const copy = buildAndroidOngoingNotificationCopy(props, nowMs);
     expect(copy.title).toBe('Bankdrücken · Satz 2/3');
+    expect(copy.text).toContain('Gesamt 25:00');
     expect(copy.text).toContain('Satzpause 1:15');
-    expect(copy.text).toContain('82,5 kg × 8 Wdh');
+    expect(copy.text).toContain('Letztes Mal: 80 kg × 8 Wdh');
   });
 
   it('reports unilateral L | R split side progress and side-switch countdown accurately', () => {
     const props = buildWorkoutLiveActivitySnapshot({
       sessionId: 'sess-2',
       workoutTitle: 'Pull A',
+      workoutStartedAtMs: nowMs - 600_000,
       timerKind: 'side_switch',
       timerEndsAtMs: nowMs + 25_000,
       timerTotalSeconds: 30,
@@ -277,6 +293,7 @@ describe('buildWorkoutLiveActivitySnapshot & Android ongoing copy', () => {
 
     expect(props.setProgressLabel).toBe('Satz 1/1');
     expect(props.sideStatusLabel).toBe('L ✓ · R offen');
+    expect(props.lastTimeLabel).toBe('Letztes Mal: —');
     expect(props.timerKind).toBe('side_switch');
     expect(props.timerLabel).toBe('Seitenwechsel');
     expect(props.completedSetsTotal).toBe(0);
@@ -291,6 +308,7 @@ describe('buildWorkoutLiveActivitySnapshot & Android ongoing copy', () => {
     const weighted = buildWorkoutLiveActivitySnapshot({
       sessionId: 's-w',
       workoutTitle: 'Pull',
+      workoutStartedAtMs: nowMs - 300_000,
       timerKind: 'rest',
       timerEndsAtMs: nowMs - 5_000, // expired
       timerTotalSeconds: 90,
@@ -321,6 +339,7 @@ describe('buildWorkoutLiveActivitySnapshot & Android ongoing copy', () => {
     const bw = buildWorkoutLiveActivitySnapshot({
       sessionId: 's-bw',
       workoutTitle: 'Core',
+      workoutStartedAtMs: nowMs - 300_000,
       timerKind: null,
       timerEndsAtMs: null,
       timerTotalSeconds: null,
@@ -349,6 +368,7 @@ describe('buildWorkoutLiveActivitySnapshot & Android ongoing copy', () => {
     const assisted = buildWorkoutLiveActivitySnapshot({
       sessionId: 's-as',
       workoutTitle: 'Pull',
+      workoutStartedAtMs: nowMs - 300_000,
       timerKind: null,
       timerEndsAtMs: null,
       timerTotalSeconds: null,

@@ -1,0 +1,445 @@
+import * as Haptics from 'expo-haptics';
+import { useRouter, useSegments } from 'expo-router';
+import { Dumbbell } from 'lucide-react-native';
+import React, { useCallback, useEffect, useState } from 'react';
+import { AppState, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import {
+  countRemainingWorkoutSets,
+} from '@/domain/widgets/widgetSnapshots';
+import { formatRestDuration } from '@/domain/workouts/prAndVolume';
+import { useAuth } from '@/features/auth/AuthProvider';
+import { subscribeActiveWorkoutChanged } from '@/features/workouts/activeWorkoutEvents';
+import { promptFinishActiveWorkout } from '@/features/workouts/finishWorkoutFlow';
+import {
+  cancelRestTimerNotification,
+  playForegroundRestCompleteCue,
+  scheduleRestTimerNotification,
+} from '@/features/workouts/restTimerService';
+import {
+  getActiveSession,
+  updateSessionTimerState,
+  type ActiveSessionDetail,
+} from '@/features/workouts/workoutRepo';
+import { isSessionPendingStart } from '@/storage/mmkv';
+import { MIN_TOUCH_TARGET, radii, SCREEN_MARGIN, spacing } from '@/theme/tokens';
+import { useTheme } from '@/theme/ThemeProvider';
+import { typography } from '@/theme/typography';
+
+function formatElapsedDuration(totalSec: number): string {
+  const safe = Math.max(0, Math.floor(totalSec));
+  if (safe >= 3600) {
+    const hrs = Math.floor(safe / 3600);
+    const mins = Math.floor((safe % 3600) / 60);
+    const secs = safe % 60;
+    return `${hrs}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+  }
+  return formatRestDuration(safe);
+}
+
+/**
+ * Globally pinned top bar shown everywhere in the app (outside `workout/active`)
+ * while a started workout session is in progress. Displays:
+ * - active rest timer countdown with `-15s` / `+15s` / `Weiter` (when running)
+ * - total workout duration and remaining sets
+ * - tap to jump back to the active workout, long-press to finish it.
+ */
+export function GlobalActiveWorkoutBar() {
+  const { tokens } = useTheme();
+  const { isAuthenticated, userId } = useAuth();
+  const router = useRouter();
+  const segments = useSegments() as string[];
+  const insets = useSafeAreaInsets();
+
+  const [session, setSession] = useState<ActiveSessionDetail | null>(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const [completingTimerFor, setCompletingTimerFor] = useState<number | null>(
+    null,
+  );
+
+  const isInActiveWorkoutScreen =
+    segments[0] === 'workout' && segments[1] === 'active';
+  const isHiddenRoute =
+    !isAuthenticated ||
+    !userId ||
+    isInActiveWorkoutScreen ||
+    segments[0] === '(auth)' ||
+    segments[0] === 'onboarding' ||
+    (segments[0] === 'social' && segments[1] === 'story-viewer');
+
+  const loadSession = useCallback(async () => {
+    if (!userId || !isAuthenticated) {
+      setSession(null);
+      return;
+    }
+    try {
+      const active = await getActiveSession(userId);
+      if (!active || isSessionPendingStart(active.id)) {
+        setSession(null);
+        return;
+      }
+      setSession(active);
+      setNowMs(Date.now());
+    } catch {
+      // Keep prior state on transient read error.
+    }
+  }, [isAuthenticated, userId]);
+
+  useEffect(() => {
+    let active = true;
+    void (async () => {
+      if (!userId || !isAuthenticated) {
+        if (active) setSession(null);
+        return;
+      }
+      try {
+        const current = await getActiveSession(userId);
+        if (!active) return;
+        if (!current || isSessionPendingStart(current.id)) {
+          setSession(null);
+          return;
+        }
+        setSession(current);
+        setNowMs(Date.now());
+      } catch {
+        // Keep prior state on transient read error.
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [isAuthenticated, segments, userId]);
+
+  useEffect(() => {
+    const unsub = subscribeActiveWorkoutChanged(() => {
+      void loadSession();
+    });
+    const appSub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') {
+        void loadSession();
+      }
+    });
+    return () => {
+      unsub();
+      appSub.remove();
+    };
+  }, [loadSession]);
+
+  const hasTimer =
+    session !== null &&
+    session.timerEndsAtMs !== null &&
+    session.timerEndsAtMs > nowMs;
+
+  useEffect(() => {
+    if (!session || isHiddenRoute) {
+      return;
+    }
+    const intervalMs = hasTimer ? 250 : 1000;
+    const id = setInterval(() => {
+      const current = Date.now();
+      setNowMs(current);
+      if (
+        session.timerEndsAtMs !== null &&
+        current >= session.timerEndsAtMs &&
+        completingTimerFor !== session.timerEndsAtMs &&
+        userId
+      ) {
+        setCompletingTimerFor(session.timerEndsAtMs);
+        void cancelRestTimerNotification();
+        playForegroundRestCompleteCue();
+        void updateSessionTimerState(userId, session.id, {
+          timerEndsAtMs: null,
+          timerTotalSeconds: null,
+          timerActiveSetId: null,
+          timerKind: null,
+        }).then(() => loadSession());
+      }
+    }, intervalMs);
+    return () => clearInterval(id);
+  }, [completingTimerFor, hasTimer, isHiddenRoute, loadSession, session, userId]);
+
+  const handleAdjust = useCallback(async (deltaSec: number) => {
+    if (!userId || !session?.timerEndsAtMs) return;
+    const current = Date.now();
+    const nextEndsAt = Math.max(current, session.timerEndsAtMs + deltaSec * 1000);
+    if (nextEndsAt <= current) {
+      await cancelRestTimerNotification();
+      await updateSessionTimerState(userId, session.id, {
+        timerEndsAtMs: null,
+        timerTotalSeconds: null,
+        timerActiveSetId: null,
+        timerKind: null,
+      });
+      await loadSession();
+      return;
+    }
+    const nextRemainingSec = Math.ceil((nextEndsAt - current) / 1000);
+    const nextTotal = Math.max(
+      session.timerTotalSeconds ?? nextRemainingSec,
+      nextRemainingSec,
+    );
+    const kind = session.timerKind ?? 'rest';
+    await updateSessionTimerState(userId, session.id, {
+      timerEndsAtMs: nextEndsAt,
+      timerTotalSeconds: nextTotal,
+      timerActiveSetId: session.timerActiveSetId,
+      timerKind: kind,
+    });
+    void scheduleRestTimerNotification(nextEndsAt, kind, session.title);
+    await loadSession();
+  }, [loadSession, session, userId]);
+
+  const handleSkip = useCallback(async () => {
+    if (!userId || !session) return;
+    await cancelRestTimerNotification();
+    await updateSessionTimerState(userId, session.id, {
+      timerEndsAtMs: null,
+      timerTotalSeconds: null,
+      timerActiveSetId: null,
+      timerKind: null,
+    });
+    await loadSession();
+  }, [loadSession, session, userId]);
+
+  const handleLongPress = useCallback(() => {
+    if (!userId || !session) return;
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(
+      () => undefined,
+    );
+    void promptFinishActiveWorkout({
+      userId,
+      session,
+      requireSimpleConfirm: true,
+      onFinished: (sessionId) => {
+        router.replace(`/workout/summary/${sessionId}`);
+      },
+    });
+  }, [router, session, userId]);
+
+  if (isHiddenRoute || !session || isSessionPendingStart(session.id)) {
+    return null;
+  }
+
+  const elapsedSec = Math.max(0, Math.floor((nowMs - session.startedAt) / 1000));
+  const remainingSets = countRemainingWorkoutSets(session.exercises);
+  const remainingMs =
+    session.timerEndsAtMs !== null
+      ? Math.max(0, session.timerEndsAtMs - nowMs)
+      : 0;
+  const remainingSec = Math.ceil(remainingMs / 1000);
+  const safeTotalMs = Math.max(1000, (session.timerTotalSeconds ?? 60) * 1000);
+  const progress = Math.max(0, Math.min(1, remainingMs / safeTotalMs));
+
+  return (
+    <View
+      style={[
+        styles.wrapper,
+        {
+          paddingTop: insets.top + spacing.xxs,
+          backgroundColor: tokens.card,
+          borderBottomColor: hasTimer
+            ? tokens.accent.accentBorder
+            : tokens.hairlineStrong,
+        },
+      ]}
+    >
+      {hasTimer ? (
+        <View style={[styles.progressTrack, { backgroundColor: tokens.inset }]}>
+          <View
+            style={[
+              styles.progressFill,
+              {
+                width: `${progress * 100}%`,
+                backgroundColor: tokens.accent.accentFill,
+              },
+            ]}
+          />
+        </View>
+      ) : null}
+
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`Aktives Training ${session.title} öffnen. Gedrückt halten zum Beenden.`}
+        delayLongPress={650}
+        onPress={() => router.push('/workout/active')}
+        onLongPress={handleLongPress}
+        style={({ pressed }) => [
+          styles.mainRow,
+          { opacity: pressed ? 0.8 : 1 },
+        ]}
+      >
+        <View style={styles.leftCol}>
+          <View style={styles.titleLine}>
+            <Dumbbell
+              size={14}
+              strokeWidth={2}
+              color={tokens.accent.accentText}
+            />
+            <Text
+              style={[styles.title, { color: tokens.inkBlack }]}
+              numberOfLines={1}
+            >
+              {session.title}
+            </Text>
+          </View>
+          <Text style={[styles.meta, { color: tokens.inkSecondary }]}>
+            {formatElapsedDuration(elapsedSec)} · {remainingSets}{' '}
+            {remainingSets === 1 ? 'Satz offen' : 'Sätze offen'} · Halten zum
+            Beenden
+          </Text>
+        </View>
+
+        {hasTimer ? (
+          <View style={styles.timerBadge}>
+            <Text
+              style={[styles.timerLabel, { color: tokens.accent.accentText }]}
+            >
+              {session.timerKind === 'side_switch' ? 'Wechsel' : 'Pause'}
+            </Text>
+            <Text
+              style={[styles.timerValue, { color: tokens.accent.accentText }]}
+            >
+              {formatRestDuration(remainingSec)}
+            </Text>
+          </View>
+        ) : null}
+      </Pressable>
+
+      {hasTimer ? (
+        <View style={styles.controlsRow}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="15 Sekunden abziehen"
+            onPress={() => void handleAdjust(-15)}
+            style={({ pressed }) => [
+              styles.ctrlBtn,
+              {
+                backgroundColor: tokens.inset,
+                borderColor: tokens.hairlineStrong,
+                opacity: pressed ? 0.75 : 1,
+              },
+            ]}
+          >
+            <Text style={[styles.ctrlText, { color: tokens.ink }]}>−15s</Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="15 Sekunden hinzufügen"
+            onPress={() => void handleAdjust(15)}
+            style={({ pressed }) => [
+              styles.ctrlBtn,
+              {
+                backgroundColor: tokens.inset,
+                borderColor: tokens.hairlineStrong,
+                opacity: pressed ? 0.75 : 1,
+              },
+            ]}
+          >
+            <Text style={[styles.ctrlText, { color: tokens.ink }]}>+15s</Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Pause überspringen"
+            onPress={() => void handleSkip()}
+            style={({ pressed }) => [
+              styles.skipBtn,
+              {
+                backgroundColor: tokens.accent.accentFill,
+                borderColor: tokens.accent.accentBorder,
+                opacity: pressed ? 0.85 : 1,
+              },
+            ]}
+          >
+            <Text
+              style={[styles.skipText, { color: tokens.accent.onAccentText }]}
+            >
+              Weiter
+            </Text>
+          </Pressable>
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  wrapper: {
+    borderBottomWidth: 1,
+    paddingBottom: spacing.xs,
+    gap: spacing.xxs,
+  },
+  progressTrack: {
+    height: 3,
+    width: '100%',
+    overflow: 'hidden',
+  },
+  progressFill: {
+    height: '100%',
+  },
+  mainRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+    paddingHorizontal: SCREEN_MARGIN,
+    minHeight: MIN_TOUCH_TARGET,
+  },
+  leftCol: {
+    flex: 1,
+    minWidth: 0,
+    gap: 2,
+  },
+  titleLine: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  title: {
+    ...typography.label,
+    flexShrink: 1,
+  },
+  meta: {
+    ...typography.monoCaption,
+  },
+  timerBadge: {
+    alignItems: 'flex-end',
+    flexShrink: 0,
+  },
+  timerLabel: {
+    ...typography.badge,
+  },
+  timerValue: {
+    ...typography.monoData,
+    fontSize: 18,
+    lineHeight: 22,
+  },
+  controlsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: SCREEN_MARGIN,
+  },
+  ctrlBtn: {
+    flex: 1,
+    minHeight: 36,
+    borderRadius: radii.sm,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  ctrlText: {
+    ...typography.monoCaption,
+  },
+  skipBtn: {
+    flex: 1.2,
+    minHeight: 36,
+    borderRadius: radii.sm,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  skipText: {
+    ...typography.label,
+  },
+});

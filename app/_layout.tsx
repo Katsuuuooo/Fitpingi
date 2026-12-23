@@ -14,7 +14,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { KeyboardProvider } from 'react-native-keyboard-controller';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
-import { ActionButton, StatusBanner } from '@/components/ui';
+import { ActionButton, GlobalActiveWorkoutBar, StatusBanner } from '@/components/ui';
 import { initializeDatabase } from '@/db/client';
 import { seedExercisesIfNeeded } from '@/db/seed/seedExercises';
 import { AuthProvider, useAuth } from '@/features/auth/AuthProvider';
@@ -122,8 +122,10 @@ function RootNavigator() {
   }
 
   return (
-    <Stack
-      screenOptions={{
+    <View style={styles.root}>
+      <GlobalActiveWorkoutBar />
+      <Stack
+        screenOptions={{
         headerStyle: { backgroundColor: tokens.canvas },
         headerTintColor: tokens.ink,
         headerTitleStyle: {
@@ -229,7 +231,8 @@ function RootNavigator() {
           presentation: 'fullScreenModal',
         }}
       />
-    </Stack>
+      </Stack>
+    </View>
   );
 }
 

@@ -526,6 +526,74 @@ export function setActiveLiveShareSessionId(sessionId: string | null): void {
   }
 }
 
+export function getPendingStartSessionId(): string | null {
+  return (
+    userStateStorage.getString(MMKV_KEYS.userState.pendingStartSessionId) ??
+    null
+  );
+}
+
+export function setPendingStartSessionId(sessionId: string | null): void {
+  if (sessionId) {
+    userStateStorage.set(MMKV_KEYS.userState.pendingStartSessionId, sessionId);
+  } else {
+    userStateStorage.remove(MMKV_KEYS.userState.pendingStartSessionId);
+  }
+}
+
+export function isSessionPendingStart(
+  sessionId: string | null | undefined,
+): boolean {
+  if (!sessionId) return false;
+  return getPendingStartSessionId() === sessionId;
+}
+
+export interface PendingCommunityExerciseRecord {
+  id: string;
+  creatorUserId: string;
+  name: string;
+  aliases: string;
+  equipment: string | null;
+  primaryMuscles: string[];
+  secondaryMuscles: string[];
+  defaultLoadMode: string;
+  defaultSideMode: string;
+  defaultCouplingMode: string;
+  notes: string | null;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export function getPendingCommunityExercisesJson(): PendingCommunityExerciseRecord[] {
+  const parsed = readJsonOrFallback<unknown>(
+    MMKV_KEYS.userState.pendingCommunityExercisesJson,
+    [],
+  );
+  if (!Array.isArray(parsed)) {
+    return [];
+  }
+  return parsed.filter(
+    (item): item is PendingCommunityExerciseRecord =>
+      typeof item === 'object' &&
+      item !== null &&
+      typeof (item as PendingCommunityExerciseRecord).id === 'string' &&
+      typeof (item as PendingCommunityExerciseRecord).name === 'string',
+  );
+}
+
+export function setPendingCommunityExercisesJson(
+  items: readonly PendingCommunityExerciseRecord[],
+): void {
+  if (items.length === 0) {
+    userStateStorage.remove(MMKV_KEYS.userState.pendingCommunityExercisesJson);
+    return;
+  }
+  userStateStorage.set(
+    MMKV_KEYS.userState.pendingCommunityExercisesJson,
+    JSON.stringify(items),
+  );
+}
+
 export function hasFinishedOnboarding(userId: string): boolean {
   if (!userId) return true;
   const list = readJsonOrFallback<unknown>(

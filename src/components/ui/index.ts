@@ -38,6 +38,7 @@ export {
   ExerciseThumbnail,
   type ExerciseThumbnailProps,
 } from './ExerciseThumbnail';
+export { GlobalActiveWorkoutBar } from './GlobalActiveWorkoutBar';
 export {
   HairlineCard,
   type HairlineCardPadding,

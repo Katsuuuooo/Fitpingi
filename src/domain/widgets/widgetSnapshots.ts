@@ -75,10 +75,13 @@ export interface TrainingWidgetProps {
 export interface WorkoutLiveActivityProps {
   sessionId: string;
   workoutTitle: string;
+  workoutStartedAtMs: number;
   exerciseName: string;
   setProgressLabel: string;
   sideStatusLabel: string;
   targetLabel: string;
+  lastTimeLabel: string;
+  exerciseImageUri: string | null;
   timerKind: WidgetTimerKind;
   timerLabel: string;
   timerStartedAtMs: number | null;
@@ -118,6 +121,7 @@ export interface LiveWorkoutSetInput {
   weightKg: number | null;
   reps: number | null;
   isCompleted: boolean;
+  prior?: { weightKg: number | null; reps: number | null } | null;
 }
 
 export interface LiveWorkoutExerciseInput {
@@ -131,6 +135,8 @@ export interface LiveWorkoutExerciseInput {
 export interface BuildWorkoutLiveActivityInput {
   sessionId: string;
   workoutTitle: string;
+  workoutStartedAtMs: number;
+  exerciseImageUri?: string | null;
   timerKind: 'rest' | 'side_switch' | null;
   timerEndsAtMs: number | null;
   timerTotalSeconds: number | null;
@@ -443,6 +449,17 @@ interface SetBlockGroup {
   isComplete: boolean;
   sideStatusLabel: string;
   targetLabel: string;
+  lastTimeLabel: string;
+}
+
+function formatLastTimeTarget(
+  loadMode: WidgetLoadMode,
+  prior: { weightKg: number | null; reps: number | null } | null | undefined,
+): string {
+  if (!prior || (prior.weightKg === null && prior.reps === null)) {
+    return 'Letztes Mal: —';
+  }
+  return `Letztes Mal: ${formatLoadTarget(loadMode, prior.weightKg, prior.reps)}`;
 }
 
 function groupExerciseBlocks(ex: LiveWorkoutExerciseInput): SetBlockGroup[] {
@@ -485,6 +502,7 @@ function groupExerciseBlocks(ex: LiveWorkoutExerciseInput): SetBlockGroup[] {
           activeRow?.weightKg ?? null,
           activeRow?.reps ?? null,
         ),
+        lastTimeLabel: formatLastTimeTarget(ex.loadMode, activeRow?.prior),
       };
     }
 
@@ -499,8 +517,45 @@ function groupExerciseBlocks(ex: LiveWorkoutExerciseInput): SetBlockGroup[] {
         row?.weightKg ?? null,
         row?.reps ?? null,
       ),
+      lastTimeLabel: formatLastTimeTarget(ex.loadMode, row?.prior),
     };
   });
+}
+
+/**
+ * Counts incomplete set blocks across all exercises in an active session.
+ * Unilateral L|R blocks count as 1 set and are only complete when both sides are done.
+ */
+export function countRemainingWorkoutSets(
+  exercises: readonly LiveWorkoutExerciseInput[],
+): number {
+  let remaining = 0;
+  for (const ex of exercises) {
+    for (const block of groupExerciseBlocks(ex)) {
+      if (!block.isComplete) {
+        remaining += 1;
+      }
+    }
+  }
+  return remaining;
+}
+
+/**
+ * Resolves the currently focused exercise (first exercise with an incomplete set,
+ * falling back to the last exercise) so callers can fetch its preview image.
+ */
+export function resolveFocusedLiveExercise<
+  T extends LiveWorkoutExerciseInput,
+>(exercises: readonly T[]): T | null {
+  let last: T | null = null;
+  for (const ex of exercises) {
+    const blocks = groupExerciseBlocks(ex);
+    if (blocks.some((b) => !b.isComplete)) {
+      return ex;
+    }
+    last = ex;
+  }
+  return last;
 }
 
 /**
@@ -582,6 +637,7 @@ export function buildWorkoutLiveActivitySnapshot(
   return {
     sessionId: input.sessionId,
     workoutTitle: input.workoutTitle || 'Training',
+    workoutStartedAtMs: input.workoutStartedAtMs,
     exerciseName:
       chosenExercise?.exerciseNameSnapshot ?? input.workoutTitle ?? 'Training',
     setProgressLabel:
@@ -590,6 +646,8 @@ export function buildWorkoutLiveActivitySnapshot(
         : 'Bereit',
     sideStatusLabel: chosenBlock?.sideStatusLabel ?? 'Beidseitig',
     targetLabel: chosenBlock?.targetLabel ?? 'Übung hinzufügen',
+    lastTimeLabel: chosenBlock?.lastTimeLabel ?? 'Letztes Mal: —',
+    exerciseImageUri: input.exerciseImageUri ?? null,
     timerKind,
     timerLabel,
     timerStartedAtMs,
@@ -612,6 +670,14 @@ export function buildAndroidOngoingNotificationCopy(
   const title = `${props.exerciseName} · ${props.setProgressLabel}`;
   const parts: string[] = [];
 
+  const elapsedSec = Math.max(
+    0,
+    Math.floor((nowMs - props.workoutStartedAtMs) / 1000),
+  );
+  const elMins = Math.floor(elapsedSec / 60);
+  const elSecs = elapsedSec % 60;
+  parts.push(`Gesamt ${elMins}:${String(elSecs).padStart(2, '0')}`);
+
   if (
     props.timerKind !== 'none' &&
     props.timerEndsAtMs !== null &&
@@ -630,7 +696,11 @@ export function buildAndroidOngoingNotificationCopy(
   if (props.sideStatusLabel !== 'Beidseitig') {
     parts.push(props.sideStatusLabel);
   }
-  parts.push(props.targetLabel);
+  parts.push(
+    props.lastTimeLabel !== 'Letztes Mal: —'
+      ? props.lastTimeLabel
+      : props.targetLabel,
+  );
 
   return {
     title,

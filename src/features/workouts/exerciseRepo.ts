@@ -19,6 +19,11 @@ import {
 } from '@/domain/workouts/exercisePopularity';
 import { enqueueOutboxItem, nextMonotonicUpdatedAt } from '@/sync/outbox';
 import { triggerBackgroundSync } from '@/sync/syncEngine';
+import {
+  fromCommunityCatalogId,
+  publishCommunityExercise,
+  softDeleteCommunityExercise,
+} from './communityExerciseService';
 
 export interface ExerciseListItem {
   key: string;
@@ -35,6 +40,7 @@ export interface ExerciseListItem {
   defaultCouplingMode: CouplingMode;
   gifUrl: string | null;
   popularityScore?: number;
+  isCommunity?: boolean;
 }
 
 export interface ExerciseDetails extends ExerciseListItem {
@@ -53,6 +59,7 @@ export interface CreateCustomExerciseInput {
   defaultSideMode: SideMode;
   defaultCouplingMode?: CouplingMode;
   notes?: string | null;
+  shareWithCommunity?: boolean;
 }
 
 function generateId(): string {
@@ -167,6 +174,10 @@ export async function searchExercises(
 
   const catalogById = new Map<string, ExerciseListItem>();
   for (const row of catalogRows) {
+    const communityRawId = fromCommunityCatalogId(row.id);
+    if (communityRawId !== null && customById.has(communityRawId)) {
+      continue;
+    }
     catalogById.set(row.id, {
       key: `catalog:${row.id}`,
       source: 'catalog',
@@ -181,6 +192,7 @@ export async function searchExercises(
       defaultSideMode: row.suggestedSideMode,
       defaultCouplingMode: 'both',
       gifUrl: row.gifUrl ?? null,
+      isCommunity: communityRawId !== null,
       popularityScore: getExercisePopularityScore({
         nameEn: row.nameEn,
         nameDe: row.nameDe,
@@ -384,6 +396,24 @@ export async function createCustomExercise(
 
   triggerBackgroundSync(userId);
 
+  if (input.shareWithCommunity) {
+    void publishCommunityExercise({
+      id,
+      creatorUserId: userId,
+      name: trimmedName,
+      aliases,
+      equipment,
+      primaryMuscles: primary,
+      secondaryMuscles: secondary,
+      defaultLoadMode: input.defaultLoadMode,
+      defaultSideMode: input.defaultSideMode,
+      defaultCouplingMode: couplingMode,
+      notes,
+      createdAt: nowMs,
+      updatedAt: nowMs,
+    });
+  }
+
   return {
     key: `custom:${id}`,
     source: 'custom',
@@ -455,4 +485,5 @@ export async function softDeleteCustomExercise(
   });
 
   triggerBackgroundSync(userId);
+  void softDeleteCommunityExercise(userId, exerciseId, nowMs);
 }

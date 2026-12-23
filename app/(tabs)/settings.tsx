@@ -18,7 +18,7 @@ import {
   Target,
   Trash2,
 } from 'lucide-react-native';
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Alert,
   Platform,
@@ -30,6 +30,11 @@ import {
   type LayoutChangeEvent,
 } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import Animated, {
+  runOnJS,
+  useAnimatedStyle,
+  useSharedValue,
+} from 'react-native-reanimated';
 
 import {
   ActionButton,
@@ -142,7 +147,17 @@ export default function SettingsScreen() {
   } = useAuth();
   const router = useRouter();
 
-  const [sliderWidth, setSliderWidth] = useState(260);
+  const sliderWidthSV = useSharedValue(260);
+  const hueSV = useSharedValue(hueAngle);
+  const isDraggingSV = useSharedValue(false);
+  const isDark = colorMode === 'dark';
+
+  useEffect(() => {
+    if (!isDraggingSV.value) {
+      hueSV.value = hueAngle;
+    }
+  }, [hueAngle, hueSV, isDraggingSV]);
+
   const [mediaSource, setMediaSource] = useExerciseMediaSource();
   const [aiConsent, setAiConsent] = useState<AiConsentState>(() =>
     getAiConsent(),
@@ -165,35 +180,77 @@ export default function SettingsScreen() {
     }, [refreshPendingOutboxCount, userId]),
   );
 
-  const updateHueFromX = useCallback(
-    (x: number) => {
-      if (sliderWidth <= 0) return;
-      const ratio = Math.max(0, Math.min(1, x / sliderWidth));
-      setHueAngle(normalizeHueAngle(Math.round(ratio * 359)));
+  const commitHueAngle = useCallback(
+    (nextHue: number) => {
+      setHueAngle(normalizeHueAngle(Math.round(nextHue)));
     },
-    [setHueAngle, sliderWidth],
+    [setHueAngle],
   );
 
   const sliderGesture = useMemo(() => {
     const pan = Gesture.Pan()
-      .runOnJS(true)
+      .activeOffsetX([-2, 2])
+      .failOffsetY([-20, 20])
       .onBegin((event) => {
-        updateHueFromX(event.x);
+        'worklet';
+        isDraggingSV.set(true);
+        const w = sliderWidthSV.get();
+        if (w <= 0) return;
+        const clampedX = Math.max(0, Math.min(w, event.x));
+        hueSV.set(Math.round((clampedX / w) * 359));
       })
       .onUpdate((event) => {
-        updateHueFromX(event.x);
+        'worklet';
+        const w = sliderWidthSV.get();
+        if (w <= 0) return;
+        const clampedX = Math.max(0, Math.min(w, event.x));
+        hueSV.set(Math.round((clampedX / w) * 359));
+      })
+      .onEnd(() => {
+        'worklet';
+        isDraggingSV.set(false);
+        runOnJS(commitHueAngle)(hueSV.get());
+      })
+      .onFinalize(() => {
+        'worklet';
+        isDraggingSV.set(false);
       });
-    const tap = Gesture.Tap()
-      .runOnJS(true)
-      .onEnd((event) => {
-        updateHueFromX(event.x);
-      });
-    return Gesture.Race(pan, tap);
-  }, [updateHueFromX]);
 
-  const handleSliderLayout = (event: LayoutChangeEvent) => {
-    setSliderWidth(event.nativeEvent.layout.width);
-  };
+    const tap = Gesture.Tap().onEnd((event) => {
+      'worklet';
+      const w = sliderWidthSV.get();
+      if (w <= 0) return;
+      const clampedX = Math.max(0, Math.min(w, event.x));
+      const next = Math.round((clampedX / w) * 359);
+      hueSV.set(next);
+      runOnJS(commitHueAngle)(next);
+    });
+
+    return Gesture.Race(pan, tap);
+  }, [commitHueAngle, hueSV, isDraggingSV, sliderWidthSV]);
+
+  const handleSliderLayout = useCallback(
+    (event: LayoutChangeEvent) => {
+      sliderWidthSV.set(event.nativeEvent.layout.width);
+    },
+    [sliderWidthSV],
+  );
+
+  const sliderFillStyle = useAnimatedStyle(() => {
+    const frac = Math.max(0, Math.min(1, hueSV.value / 359));
+    return {
+      width: frac * sliderWidthSV.value,
+      backgroundColor: `hsl(${hueSV.value}, 85%, ${isDark ? 60 : 48}%)`,
+    };
+  }, [isDark]);
+
+  const sliderThumbStyle = useAnimatedStyle(() => {
+    const frac = Math.max(0, Math.min(1, hueSV.value / 359));
+    return {
+      transform: [{ translateX: frac * sliderWidthSV.value - 12 }],
+      backgroundColor: `hsl(${hueSV.value}, 85%, ${isDark ? 60 : 48}%)`,
+    };
+  }, [isDark]);
 
   const handleRevokeAiConsent = () => {
     revokeAiConsent();
@@ -343,8 +400,6 @@ export default function SettingsScreen() {
     }
   };
 
-  const sliderFraction = Math.max(0, Math.min(1, hueAngle / 359));
-
   return (
     <ScrollView
       style={{ backgroundColor: tokens.canvas }}
@@ -479,24 +534,15 @@ export default function SettingsScreen() {
                     },
                   ]}
                 >
-                  <View
-                    style={[
-                      styles.sliderFill,
-                      {
-                        width: `${Math.round(sliderFraction * 100)}%`,
-                        backgroundColor: tokens.accent.accentFill,
-                      },
-                    ]}
-                  />
+                  <Animated.View style={[styles.sliderFill, sliderFillStyle]} />
                 </View>
-                <View
+                <Animated.View
                   style={[
                     styles.sliderThumb,
                     {
-                      left: `${Math.round(sliderFraction * 100)}%`,
-                      backgroundColor: tokens.accent.accentFill,
                       borderColor: tokens.canvas,
                     },
+                    sliderThumbStyle,
                   ]}
                 />
               </View>
@@ -876,9 +922,9 @@ const styles = StyleSheet.create({
   },
   sliderThumb: {
     position: 'absolute',
+    left: 0,
     width: 24,
     height: 24,
-    marginLeft: -12,
     borderRadius: radii.full,
     borderWidth: 2,
   },

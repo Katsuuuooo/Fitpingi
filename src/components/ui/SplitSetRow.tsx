@@ -30,6 +30,7 @@ export interface SplitSetRowProps {
   setType: SetType;
   loadMode: LoadMode;
   resolvedRestSeconds: number;
+  hideSetNumber?: boolean;
   left: SplitSideData;
   right: SplitSideData;
   onCycleSetType: () => void;
@@ -87,7 +88,13 @@ function parseDecimalInput(raw: string, field: SplitEditableField): number | nul
  * Column header row sharing the exact 6-column geometry of `SplitSetRow`
  * (`Satz` | `L/R` | `Vorher` | `kg` | `Wdh.` | `Fertig`).
  */
-export function SplitSetTableHeader({ loadMode }: { loadMode: LoadMode }) {
+export function SplitSetTableHeader({
+  loadMode,
+  hideSetNumber = false,
+}: {
+  loadMode: LoadMode;
+  hideSetNumber?: boolean;
+}) {
   const { tokens } = useTheme();
   return (
     <View
@@ -99,7 +106,7 @@ export function SplitSetTableHeader({ loadMode }: { loadMode: LoadMode }) {
     >
       <View style={styles.colSet}>
         <Text style={[styles.headerText, { color: tokens.inkMuted }]} numberOfLines={1}>
-          Satz
+          {hideSetNumber ? 'Typ' : 'Satz'}
         </Text>
       </View>
       <View style={styles.colSide}>
@@ -135,6 +142,7 @@ interface SubRowProps {
   side: SplitSide;
   setNumber: number;
   setType: SetType;
+  hideSetNumber?: boolean;
   data: SplitSideData;
   loadMode: LoadMode;
   otherSideAlreadyDone: boolean;
@@ -153,6 +161,7 @@ function SplitSideSubRow({
   side,
   setNumber,
   setType,
+  hideSetNumber = false,
   data,
   loadMode,
   otherSideAlreadyDone,
@@ -217,6 +226,7 @@ function SplitSideSubRow({
           <SetTypeBadge
             setType={setType}
             setNumber={setNumber}
+            showNumber={!hideSetNumber}
             onPress={onCycleSetType}
           />
         ) : (
@@ -443,6 +453,7 @@ export function SplitSetRow({
   setType,
   loadMode,
   resolvedRestSeconds,
+  hideSetNumber = false,
   left,
   right,
   onCycleSetType,
@@ -468,6 +479,7 @@ export function SplitSetRow({
         side="left"
         setNumber={setNumber}
         setType={setType}
+        hideSetNumber={hideSetNumber}
         data={left}
         loadMode={loadMode}
         otherSideAlreadyDone={right.isCompleted}
@@ -482,6 +494,7 @@ export function SplitSetRow({
         side="right"
         setNumber={setNumber}
         setType={setType}
+        hideSetNumber={hideSetNumber}
         data={right}
         loadMode={loadMode}
         otherSideAlreadyDone={left.isCompleted}
