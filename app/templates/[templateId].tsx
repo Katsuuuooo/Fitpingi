@@ -6,7 +6,7 @@ import {
   Plus,
   Trash2,
 } from 'lucide-react-native';
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Alert,
   Pressable,
@@ -99,11 +99,56 @@ export default function TemplateEditorScreen() {
   const { templateId } = useLocalSearchParams<{ templateId: string }>();
 
   const detailSheetRef = useRef<BottomSheetModal>(null);
+  const restSaveTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(
+    new Map(),
+  );
   const [detailExercise, setDetailExercise] =
     useState<ExerciseDetailSheetData | null>(null);
   const [tpl, setTpl] = useState<TemplateWithDetails | null>(null);
   const [titleDraft, setTitleDraft] = useState('');
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    const timers = restSaveTimersRef.current;
+    return () => {
+      for (const t of timers.values()) {
+        clearTimeout(t);
+      }
+      timers.clear();
+    };
+  }, []);
+
+  const scheduleRestUpdate = useCallback(
+    (
+      exerciseId: string,
+      field: 'restSeconds' | 'sideSwitchRestSeconds',
+      value: number,
+    ) => {
+      if (!userId) return;
+      setTpl((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          exercises: prev.exercises.map((e) =>
+            e.id === exerciseId ? { ...e, [field]: value } : e,
+          ),
+        };
+      });
+      const key = `${exerciseId}:${field}`;
+      const existing = restSaveTimersRef.current.get(key);
+      if (existing) {
+        clearTimeout(existing);
+      }
+      const timer = setTimeout(() => {
+        restSaveTimersRef.current.delete(key);
+        void updateTemplateExerciseConfig(userId, exerciseId, {
+          [field]: value,
+        });
+      }, 200);
+      restSaveTimersRef.current.set(key, timer);
+    },
+    [userId],
+  );
 
   const reload = useCallback(async () => {
     if (!userId || !templateId) return;
@@ -411,9 +456,7 @@ export default function TemplateEditorScreen() {
                     formatValue={(v) => formatRestDuration(v)}
                     formatTickLabel={(v) => formatRestDuration(v)}
                     onChange={(sec) =>
-                      void updateTemplateExerciseConfig(userId!, ex.id, {
-                        sideSwitchRestSeconds: sec,
-                      }).then(reload)
+                      scheduleRestUpdate(ex.id, 'sideSwitchRestSeconds', sec)
                     }
                   />
                 </View>
@@ -432,9 +475,7 @@ export default function TemplateEditorScreen() {
                   formatValue={(v) => formatRestDuration(v)}
                   formatTickLabel={(v) => formatRestDuration(v)}
                   onChange={(sec) =>
-                    void updateTemplateExerciseConfig(userId!, ex.id, {
-                      restSeconds: sec,
-                    }).then(reload)
+                    scheduleRestUpdate(ex.id, 'restSeconds', sec)
                   }
                 />
               </View>
