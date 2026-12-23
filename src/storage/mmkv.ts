@@ -8,6 +8,11 @@ import {
   type MMKV,
 } from 'react-native-mmkv';
 
+import {
+  isExerciseNoteScope,
+  type ExerciseNotesMap,
+  type StoredExerciseNote,
+} from '../domain/workouts/exerciseNotes';
 import { DEFAULT_HUE_ANGLE, normalizeHueAngle } from '../theme/hueEngine';
 import {
   DEFAULT_EXERCISE_MEDIA_SOURCE,
@@ -545,5 +550,78 @@ export function markOnboardingFinished(userId: string): void {
       JSON.stringify([...existing, userId]),
     );
   }
+}
+
+function readAllExerciseNotesByUser(): Record<string, ExerciseNotesMap> {
+  const parsed = readJsonOrFallback<unknown>(
+    MMKV_KEYS.userState.exerciseNotesByUserJson,
+    {},
+  );
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return {};
+  }
+  const result: Record<string, ExerciseNotesMap> = {};
+  for (const [uid, rawMap] of Object.entries(parsed)) {
+    if (!rawMap || typeof rawMap !== 'object' || Array.isArray(rawMap)) {
+      continue;
+    }
+    const cleanMap: ExerciseNotesMap = {};
+    for (const [exKey, rawNote] of Object.entries(
+      rawMap as Record<string, unknown>,
+    )) {
+      if (!rawNote || typeof rawNote !== 'object' || Array.isArray(rawNote)) {
+        continue;
+      }
+      const candidate = rawNote as Partial<StoredExerciseNote>;
+      if (
+        typeof candidate.text === 'string' &&
+        candidate.text.trim().length > 0 &&
+        isExerciseNoteScope(candidate.scope)
+      ) {
+        cleanMap[exKey] = {
+          text: candidate.text.trim(),
+          scope: candidate.scope,
+          createdInSessionId:
+            typeof candidate.createdInSessionId === 'string'
+              ? candidate.createdInSessionId
+              : null,
+          updatedAtMs:
+            typeof candidate.updatedAtMs === 'number' &&
+            Number.isFinite(candidate.updatedAtMs)
+              ? candidate.updatedAtMs
+              : 0,
+        };
+      }
+    }
+    result[uid] = cleanMap;
+  }
+  return result;
+}
+
+export function getExerciseNotesMap(userId: string): ExerciseNotesMap {
+  if (!userId) {
+    return {};
+  }
+  const all = readAllExerciseNotesByUser();
+  return all[userId] ?? {};
+}
+
+export function setExerciseNotesMap(
+  userId: string,
+  notes: ExerciseNotesMap,
+): void {
+  if (!userId) {
+    return;
+  }
+  const all = readAllExerciseNotesByUser();
+  if (Object.keys(notes).length === 0) {
+    delete all[userId];
+  } else {
+    all[userId] = notes;
+  }
+  userStateStorage.set(
+    MMKV_KEYS.userState.exerciseNotesByUserJson,
+    JSON.stringify(all),
+  );
 }
 

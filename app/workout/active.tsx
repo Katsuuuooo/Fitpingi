@@ -4,13 +4,17 @@ import {
   ArrowDown,
   ArrowUp,
   Check,
+  ChevronDown,
+  ChevronUp,
   CopyCheck,
   Flame,
+  Info,
   Minus,
   MoreHorizontal,
   Plus,
   Radio,
   RefreshCw,
+  StickyNote,
   Trash2,
   Trophy,
   Zap,
@@ -33,19 +37,24 @@ import {
   ActionButton,
   BilateralSetRow,
   BottomSheetShell,
+  BottomSheetTextInput,
   CouplerButton,
   ExerciseDetailSheet,
   ExerciseThumbnail,
   HairlineCard,
   LOAD_MODE_LABELS,
   MuscleChip,
+  RulerPicker,
   SegmentedSwitch,
   SplitSetRow,
   StickyRestTimer,
   type BottomSheetModalHandle as BottomSheetModal,
   type ExerciseDetailSheetData,
 } from '@/components/ui';
-import type { LoadMode, SetType, SideMode, TimerKind } from '@/db/schema';
+import { BilateralSetTableHeader } from '@/components/ui/BilateralSetRow';
+import { LoadModeSelector } from '@/components/ui/LoadModeSelector';
+import { SplitSetTableHeader } from '@/components/ui/SplitSetRow';
+import type { ExerciseSource, SetType, SideMode, TimerKind } from '@/db/schema';
 import { MUSCLE_LABELS_DE } from '@/domain/muscles';
 import {
   applyStepperDelta,
@@ -55,6 +64,8 @@ import {
   type SplitEditableField,
   type SplitSide,
 } from '@/domain/workouts/couplingState';
+import type { ExerciseNoteScope } from '@/domain/workouts/exerciseNotes';
+import { formatCollapsedExerciseSummary } from '@/domain/workouts/exerciseSummary';
 import {
   DEFAULT_GLOBAL_REST_SECONDS,
   formatRestDuration,
@@ -80,6 +91,7 @@ import {
 import {
   addExerciseToSession,
   addSetToSessionExercise,
+  clearExerciseNote,
   completeSession,
   copyPriorToSet,
   discardSession,
@@ -88,6 +100,7 @@ import {
   removeExerciseFromSession,
   removeSetBlockFromSessionExercise,
   reorderSessionExercises,
+  saveExerciseNote,
   swapSessionExercise,
   toggleSetCompletion,
   updateSessionExerciseConfig,
@@ -107,11 +120,21 @@ const SIDE_OPTIONS: { value: SideMode; label: string }[] = [
   { value: 'unilateral_split', label: 'Links & Rechts' },
 ];
 
-const LOAD_OPTIONS: { value: LoadMode; label: string; accessibilityLabel?: string }[] = [
-  { value: 'external_weight', label: 'kg', accessibilityLabel: 'Externes Gewicht' },
-  { value: 'weighted_bodyweight', label: '+kg', accessibilityLabel: 'Eigengewicht + Zusatz' },
-  { value: 'bodyweight', label: 'BW', accessibilityLabel: 'Eigengewicht' },
-  { value: 'assisted_bodyweight', label: '-kg', accessibilityLabel: 'Unterstützt' },
+const NOTE_SCOPE_OPTIONS: readonly {
+  value: ExerciseNoteScope;
+  label: string;
+  description: string;
+}[] = [
+  {
+    value: 'persistent',
+    label: 'Alle zukünftigen Trainings',
+    description: 'Bleibt in jedem zukünftigen Training sichtbar, bis sie gelöscht wird.',
+  },
+  {
+    value: 'next_only',
+    label: 'Nur nächstes Training',
+    description: 'Wird im nächsten Training angezeigt und nach Abschluss automatisch entfernt.',
+  },
 ];
 
 const SET_TYPE_CYCLE: Record<SetType, SetType> = {
@@ -140,9 +163,23 @@ export default function ActiveWorkoutScreen() {
 
   const optionsSheetRef = useRef<BottomSheetModal>(null);
   const restSheetRef = useRef<BottomSheetModal>(null);
+  const noteSheetRef = useRef<BottomSheetModal>(null);
   const detailSheetRef = useRef<BottomSheetModal>(null);
   const [detailExercise, setDetailExercise] =
     useState<ExerciseDetailSheetData | null>(null);
+  const [collapsedByExId, setCollapsedByExId] = useState<
+    Record<string, boolean>
+  >({});
+  const [noteTarget, setNoteTarget] = useState<{
+    exerciseName: string;
+    exerciseSource: ExerciseSource;
+    catalogExerciseId: string | null;
+    customExerciseId: string | null;
+    hasExistingNote: boolean;
+  } | null>(null);
+  const [noteDraftText, setNoteDraftText] = useState('');
+  const [noteDraftScope, setNoteDraftScope] =
+    useState<ExerciseNoteScope>('persistent');
 
   const [session, setSession] = useState<ActiveSessionDetail | null>(null);
   const [globalRest, setGlobalRest] = useState<GlobalRestDefaults>(
@@ -166,6 +203,40 @@ export default function ActiveWorkoutScreen() {
     null,
   );
   const cheerTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const timerScrubTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null,
+  );
+  const exerciseRestTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null,
+  );
+  const sideSwitchRestTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null,
+  );
+  const setRestTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingOptionsActionRef = useRef<(() => void) | null>(null);
+  const optionsActionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null,
+  );
+
+  useEffect(() => {
+    return () => {
+      if (timerScrubTimeoutRef.current !== null) {
+        clearTimeout(timerScrubTimeoutRef.current);
+      }
+      if (exerciseRestTimeoutRef.current !== null) {
+        clearTimeout(exerciseRestTimeoutRef.current);
+      }
+      if (sideSwitchRestTimeoutRef.current !== null) {
+        clearTimeout(sideSwitchRestTimeoutRef.current);
+      }
+      if (setRestTimeoutRef.current !== null) {
+        clearTimeout(setRestTimeoutRef.current);
+      }
+      if (optionsActionTimerRef.current !== null) {
+        clearTimeout(optionsActionTimerRef.current);
+      }
+    };
+  }, []);
 
   const reload = useCallback(async () => {
     if (!userId) return;
@@ -328,6 +399,10 @@ export default function ActiveWorkoutScreen() {
       exerciseName: string,
     ) => {
       if (!userId || !session) return;
+      if (timerScrubTimeoutRef.current !== null) {
+        clearTimeout(timerScrubTimeoutRef.current);
+        timerScrubTimeoutRef.current = null;
+      }
       if (seconds <= 0) {
         await cancelRestTimerNotification();
         await updateSessionTimerState(userId, session.id, {
@@ -354,6 +429,10 @@ export default function ActiveWorkoutScreen() {
 
   const handleSkipTimer = useCallback(async () => {
     if (!userId || !session) return;
+    if (timerScrubTimeoutRef.current !== null) {
+      clearTimeout(timerScrubTimeoutRef.current);
+      timerScrubTimeoutRef.current = null;
+    }
     await cancelRestTimerNotification();
     await updateSessionTimerState(userId, session.id, {
       timerEndsAtMs: null,
@@ -391,8 +470,214 @@ export default function ActiveWorkoutScreen() {
     [handleSkipTimer, reload, session, userId],
   );
 
+  const handleSetTimerSeconds = useCallback(
+    (nextSeconds: number) => {
+      if (!userId || !session) return;
+      const clamped = Math.max(
+        0,
+        Math.min(300, Math.round(nextSeconds / 5) * 5),
+      );
+      if (timerScrubTimeoutRef.current !== null) {
+        clearTimeout(timerScrubTimeoutRef.current);
+      }
+      const sessionId = session.id;
+      const sessionTitle = session.title;
+      const activeSetId = session.timerActiveSetId;
+      const kind = session.timerKind ?? 'rest';
+      const prevTotal = session.timerTotalSeconds;
+
+      if (clamped > 0) {
+        const now = Date.now();
+        const optimisticEndsAt = now + clamped * 1000;
+        const optimisticTotal = Math.max(prevTotal ?? clamped, clamped);
+        setSession((prev) =>
+          prev && prev.id === sessionId
+            ? {
+                ...prev,
+                timerEndsAtMs: optimisticEndsAt,
+                timerTotalSeconds: optimisticTotal,
+              }
+            : prev,
+        );
+      }
+
+      timerScrubTimeoutRef.current = setTimeout(() => {
+        timerScrubTimeoutRef.current = null;
+        if (clamped <= 0) {
+          void handleSkipTimer();
+          return;
+        }
+        const now = Date.now();
+        const nextEndsAt = now + clamped * 1000;
+        const nextTotal = Math.max(prevTotal ?? clamped, clamped);
+        void updateSessionTimerState(userId, sessionId, {
+          timerEndsAtMs: nextEndsAt,
+          timerTotalSeconds: nextTotal,
+          timerActiveSetId: activeSetId,
+          timerKind: kind,
+        })
+          .then(() => {
+            void scheduleRestTimerNotification(nextEndsAt, kind, sessionTitle);
+            return reload();
+          })
+          .catch(() => undefined);
+      }, 180);
+    },
+    [handleSkipTimer, reload, session, userId],
+  );
+
+  const handleScrubExerciseRest = useCallback(
+    (exerciseId: string, seconds: number) => {
+      if (!userId) return;
+      const snapped = Math.max(0, Math.min(300, Math.round(seconds / 5) * 5));
+      setSession((prev) =>
+        prev
+          ? {
+              ...prev,
+              exercises: prev.exercises.map((ex) =>
+                ex.id === exerciseId ? { ...ex, restSeconds: snapped } : ex,
+              ),
+            }
+          : prev,
+      );
+      if (exerciseRestTimeoutRef.current !== null) {
+        clearTimeout(exerciseRestTimeoutRef.current);
+      }
+      exerciseRestTimeoutRef.current = setTimeout(() => {
+        exerciseRestTimeoutRef.current = null;
+        void updateSessionExerciseConfig(userId, exerciseId, {
+          restSeconds: snapped,
+        })
+          .then(reload)
+          .catch(() => undefined);
+      }, 180);
+    },
+    [reload, userId],
+  );
+
+  const handleScrubSideSwitchRest = useCallback(
+    (exerciseId: string, seconds: number) => {
+      if (!userId) return;
+      const snapped = Math.max(0, Math.min(300, Math.round(seconds / 5) * 5));
+      setSession((prev) =>
+        prev
+          ? {
+              ...prev,
+              exercises: prev.exercises.map((ex) =>
+                ex.id === exerciseId
+                  ? { ...ex, sideSwitchRestSeconds: snapped }
+                  : ex,
+              ),
+            }
+          : prev,
+      );
+      if (sideSwitchRestTimeoutRef.current !== null) {
+        clearTimeout(sideSwitchRestTimeoutRef.current);
+      }
+      sideSwitchRestTimeoutRef.current = setTimeout(() => {
+        sideSwitchRestTimeoutRef.current = null;
+        void updateSessionExerciseConfig(userId, exerciseId, {
+          sideSwitchRestSeconds: snapped,
+        })
+          .then(reload)
+          .catch(() => undefined);
+      }, 180);
+    },
+    [reload, userId],
+  );
+
+  const handleScrubSetRestOverride = useCallback(
+    (sessionExerciseId: string, setNumber: number, seconds: number) => {
+      if (!userId) return;
+      const snapped = Math.max(0, Math.min(300, Math.round(seconds / 5) * 5));
+      setRestTarget((prev) =>
+        prev &&
+        prev.sessionExerciseId === sessionExerciseId &&
+        prev.setNumber === setNumber
+          ? { ...prev, currentSeconds: snapped, hasOverride: true }
+          : prev,
+      );
+      if (setRestTimeoutRef.current !== null) {
+        clearTimeout(setRestTimeoutRef.current);
+      }
+      setRestTimeoutRef.current = setTimeout(() => {
+        setRestTimeoutRef.current = null;
+        void updateSetBlockTypeOrRest(userId, sessionExerciseId, setNumber, {
+          restSecondsOverride: snapped,
+        })
+          .then(reload)
+          .catch(() => undefined);
+      }, 180);
+    },
+    [reload, userId],
+  );
+
+  const toggleExerciseCollapsed = useCallback((exerciseId: string) => {
+    setCollapsedByExId((prev) => ({
+      ...prev,
+      [exerciseId]: !prev[exerciseId],
+    }));
+  }, []);
+
+  const openNoteEditor = useCallback((ex: ActiveExerciseDetail) => {
+    setNoteTarget({
+      exerciseName: ex.exerciseNameSnapshot,
+      exerciseSource: ex.exerciseSource,
+      catalogExerciseId: ex.catalogExerciseId,
+      customExerciseId: ex.customExerciseId,
+      hasExistingNote: ex.exerciseNote !== null,
+    });
+    setNoteDraftText(ex.exerciseNote?.note.text ?? '');
+    setNoteDraftScope(ex.exerciseNote?.note.scope ?? 'persistent');
+    noteSheetRef.current?.present();
+  }, []);
+
+  const dismissOptionsThen = useCallback((action: () => void) => {
+    pendingOptionsActionRef.current = action;
+    optionsSheetRef.current?.dismiss();
+  }, []);
+
+  const handleOptionsDismiss = useCallback(() => {
+    const action = pendingOptionsActionRef.current;
+    pendingOptionsActionRef.current = null;
+    if (!action) return;
+    if (optionsActionTimerRef.current !== null) {
+      clearTimeout(optionsActionTimerRef.current);
+    }
+    // Wait briefly after Modal unmount so iOS UIKit completes dismissal
+    // before presenting a follow-up Modal-backed BottomSheetShell.
+    optionsActionTimerRef.current = setTimeout(() => {
+      optionsActionTimerRef.current = null;
+      action();
+    }, 60);
+  }, []);
+
+  const handleSaveNote = useCallback(async () => {
+    if (!userId || !session || !noteTarget) return;
+    saveExerciseNote(
+      userId,
+      session.id,
+      noteTarget,
+      noteDraftText,
+      noteDraftScope,
+    );
+    noteSheetRef.current?.dismiss();
+    await reload();
+  }, [noteDraftScope, noteDraftText, noteTarget, reload, session, userId]);
+
+  const handleDeleteNote = useCallback(async () => {
+    if (!userId || !noteTarget) return;
+    clearExerciseNote(userId, noteTarget);
+    noteSheetRef.current?.dismiss();
+    await reload();
+  }, [noteTarget, reload, userId]);
+
   const handleTimerComplete = useCallback(async () => {
     if (!userId || !session) return;
+    if (timerScrubTimeoutRef.current !== null) {
+      clearTimeout(timerScrubTimeoutRef.current);
+      timerScrubTimeoutRef.current = null;
+    }
     await cancelRestTimerNotification();
     playForegroundRestCompleteCue();
     await updateSessionTimerState(userId, session.id, {
@@ -761,6 +1046,7 @@ export default function ActiveWorkoutScreen() {
             endsAtMs={session.timerEndsAtMs}
             totalSeconds={session.timerTotalSeconds ?? 120}
             kind={session.timerKind ?? 'rest'}
+            onSetSeconds={handleSetTimerSeconds}
             onAdjust={(d) => void handleAdjustTimer(d)}
             onSkip={() => void handleSkipTimer()}
             onComplete={() => void handleTimerComplete()}
@@ -769,6 +1055,12 @@ export default function ActiveWorkoutScreen() {
 
         {session.exercises.map((ex, exIdx) => {
           const progress = countExerciseSetProgress(ex.sets, ex.sideMode);
+          const isCollapsed = Boolean(collapsedByExId[ex.id]);
+          const collapsedSummary = formatCollapsedExerciseSummary({
+            sets: ex.sets,
+            sideMode: ex.sideMode,
+            loadMode: ex.loadMode,
+          });
           const hasOpenPriors = ex.sets.some(
             (s) => !s.isCompleted && s.prior !== null,
           );
@@ -777,6 +1069,14 @@ export default function ActiveWorkoutScreen() {
           const blockNumbers = Array.from(
             new Set(ex.sets.map((s) => s.setNumber)),
           ).sort((a, b) => a - b);
+
+          const noteScopeLabel = ex.exerciseNote
+            ? ex.exerciseNote.note.scope === 'persistent'
+              ? 'Dauerhafte Notiz'
+              : ex.exerciseNote.queuedForNextWorkout
+                ? 'Für nächstes Training'
+                : 'Nur dieses Training'
+            : null;
 
           return (
             <HairlineCard key={ex.id} padding="compact">
@@ -788,7 +1088,7 @@ export default function ActiveWorkoutScreen() {
                     accessibilityLabel={`Details und Muskelkarte für ${ex.exerciseNameSnapshot} anzeigen`}
                     onPress={() => void openExerciseDetail(ex)}
                     style={({ pressed }) => [
-                      styles.exHeaderTrigger,
+                      styles.exThumbBtn,
                       { opacity: pressed ? 0.78 : 1 },
                     ]}
                   >
@@ -801,333 +1101,450 @@ export default function ActiveWorkoutScreen() {
                       fallbackGifUrl={ex.gifUrl}
                       size={46}
                     />
-                    <View style={styles.exTitleCol}>
-                      <Text style={[styles.exTitle, { color: tokens.inkBlack }]}>
-                        {ex.exerciseNameSnapshot}
-                      </Text>
-                      <Text style={[styles.monoMeta, { color: tokens.inkMuted }]}>
-                        Satz {progress.completedSets}/{progress.totalSets}
-                        {ex.volumeKg !== null
-                          ? ` · ${String(ex.volumeKg).replace('.', ',')} kg Volumen`
-                          : ''}
-                      </Text>
-                      {ex.primaryMuscles.length > 0 ? (
-                        <View style={styles.muscleRow}>
-                          {ex.primaryMuscles.slice(0, 3).map((m) => (
-                            <MuscleChip key={m} label={MUSCLE_LABELS_DE[m]} />
-                          ))}
-                        </View>
-                      ) : null}
-                    </View>
                   </Pressable>
 
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel={`Optionen für ${ex.exerciseNameSnapshot}`}
-                    onPress={() => {
-                      setSheetExerciseId(ex.id);
-                      optionsSheetRef.current?.present();
-                    }}
+                    accessibilityLabel={
+                      isCollapsed
+                        ? `${ex.exerciseNameSnapshot} aufklappen`
+                        : `${ex.exerciseNameSnapshot} einklappen`
+                    }
+                    accessibilityState={{ expanded: !isCollapsed }}
+                    onPress={() => toggleExerciseCollapsed(ex.id)}
                     style={({ pressed }) => [
-                      styles.iconBtn,
-                      { opacity: pressed ? 0.7 : 1 },
+                      styles.exTitleCol,
+                      { opacity: pressed ? 0.78 : 1 },
                     ]}
                   >
-                    <MoreHorizontal
-                      size={20}
-                      strokeWidth={1.75}
-                      color={tokens.inkSecondary}
-                    />
+                    <Text style={[styles.exTitle, { color: tokens.inkBlack }]}>
+                      {ex.exerciseNameSnapshot}
+                    </Text>
+                    {isCollapsed ? (
+                      <>
+                        <Text
+                          style={[styles.collapsedSummary, { color: tokens.inkSecondary }]}
+                          numberOfLines={2}
+                        >
+                          {collapsedSummary}
+                        </Text>
+                        {ex.exerciseNote ? (
+                          <View style={styles.collapsedNoteRow}>
+                            <StickyNote
+                              size={12}
+                              strokeWidth={1.75}
+                              color={tokens.accent.accentText}
+                            />
+                            <Text
+                              style={[styles.caption, { color: tokens.inkMuted, flex: 1 }]}
+                              numberOfLines={1}
+                            >
+                              {ex.exerciseNote.note.text}
+                            </Text>
+                          </View>
+                        ) : null}
+                      </>
+                    ) : (
+                      <>
+                        <Text style={[styles.monoMeta, { color: tokens.inkMuted }]}>
+                          Satz {progress.completedSets}/{progress.totalSets}
+                          {ex.volumeKg !== null
+                            ? ` · ${String(ex.volumeKg).replace('.', ',')} kg Volumen`
+                            : ''}
+                        </Text>
+                        {ex.primaryMuscles.length > 0 ? (
+                          <View style={styles.muscleRow}>
+                            {ex.primaryMuscles.slice(0, 3).map((m) => (
+                              <MuscleChip key={m} label={MUSCLE_LABELS_DE[m]} />
+                            ))}
+                          </View>
+                        ) : null}
+                      </>
+                    )}
                   </Pressable>
+
+                  <View style={styles.exHeaderRight}>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={
+                        isCollapsed
+                          ? `${ex.exerciseNameSnapshot} aufklappen`
+                          : `${ex.exerciseNameSnapshot} einklappen`
+                      }
+                      onPress={() => toggleExerciseCollapsed(ex.id)}
+                      style={({ pressed }) => [
+                        styles.iconBtn,
+                        { opacity: pressed ? 0.7 : 1 },
+                      ]}
+                    >
+                      {isCollapsed ? (
+                        <ChevronDown
+                          size={20}
+                          strokeWidth={1.75}
+                          color={tokens.inkSecondary}
+                        />
+                      ) : (
+                        <ChevronUp
+                          size={20}
+                          strokeWidth={1.75}
+                          color={tokens.inkSecondary}
+                        />
+                      )}
+                    </Pressable>
+
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`Optionen für ${ex.exerciseNameSnapshot}`}
+                      onPress={() => {
+                        setSheetExerciseId(ex.id);
+                        optionsSheetRef.current?.present();
+                      }}
+                      style={({ pressed }) => [
+                        styles.iconBtn,
+                        { opacity: pressed ? 0.7 : 1 },
+                      ]}
+                    >
+                      <MoreHorizontal
+                        size={20}
+                        strokeWidth={1.75}
+                        color={tokens.inkSecondary}
+                      />
+                    </Pressable>
+                  </View>
                 </View>
 
-                {/* Exercise-level unilateral coupling control directly under the name */}
-                {ex.sideMode === 'unilateral_split' ? (
-                  <View style={styles.couplingHeaderRow}>
-                    <Text style={[styles.caption, { color: tokens.inkMuted }]}>
-                      Kopplung
-                    </Text>
-                    <CouplerButton
-                      mode={ex.couplingMode}
-                      onPress={() =>
+                {!isCollapsed ? (
+                  <>
+                    {/* Active Exercise Note Banner */}
+                    {ex.exerciseNote ? (
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`Notiz für ${ex.exerciseNameSnapshot} bearbeiten`}
+                        onPress={() => openNoteEditor(ex)}
+                        style={({ pressed }) => [
+                          styles.noteBanner,
+                          {
+                            backgroundColor: tokens.accent.accentSubtleBg,
+                            borderColor: tokens.accent.accentBorder,
+                            opacity: pressed ? 0.85 : 1,
+                          },
+                        ]}
+                      >
+                        <View style={styles.noteBannerHeader}>
+                          <StickyNote
+                            size={14}
+                            strokeWidth={2}
+                            color={tokens.accent.accentText}
+                          />
+                          <Text
+                            style={[
+                              styles.noteScopeTag,
+                              { color: tokens.accent.accentText },
+                            ]}
+                          >
+                            {noteScopeLabel}
+                          </Text>
+                        </View>
+                        <Text style={[styles.bodySm, { color: tokens.ink }]}>
+                          {ex.exerciseNote.note.text}
+                        </Text>
+                      </Pressable>
+                    ) : null}
+
+                    {/* Exercise-level unilateral coupling control directly under the name */}
+                    {ex.sideMode === 'unilateral_split' ? (
+                      <View style={styles.couplingHeaderRow}>
+                        <Text style={[styles.caption, { color: tokens.inkMuted }]}>
+                          Kopplung
+                        </Text>
+                        <CouplerButton
+                          mode={ex.couplingMode}
+                          onPress={() =>
+                            void updateSessionExerciseConfig(userId!, ex.id, {
+                              couplingMode: nextCouplingMode(ex.couplingMode),
+                            }).then(reload)
+                          }
+                        />
+                      </View>
+                    ) : null}
+
+                    {/* Bilateral ↔ Links & Rechts toggle + bulk copy priors */}
+                    <SegmentedSwitch
+                      options={SIDE_OPTIONS}
+                      value={ex.sideMode}
+                      onChange={(mode) =>
                         void updateSessionExerciseConfig(userId!, ex.id, {
-                          couplingMode: nextCouplingMode(ex.couplingMode),
+                          sideMode: mode,
                         }).then(reload)
                       }
                     />
-                  </View>
-                ) : null}
 
-                {/* Bilateral ↔ Links & Rechts toggle + bulk copy priors */}
-                <SegmentedSwitch
-                  options={SIDE_OPTIONS}
-                  value={ex.sideMode}
-                  onChange={(mode) =>
-                    void updateSessionExerciseConfig(userId!, ex.id, {
-                      sideMode: mode,
-                    }).then(reload)
-                  }
-                />
-
-                {hasOpenPriors ? (
-                  <Pressable
-                    accessibilityRole="button"
-                    onPress={() => void handleCopyAllPriors(ex)}
-                    style={({ pressed }) => [
-                      styles.copyAllBtn,
-                      {
-                        backgroundColor: tokens.inset,
-                        borderColor: tokens.hairlineStrong,
-                        opacity: pressed ? 0.8 : 1,
-                      },
-                    ]}
-                  >
-                    <CopyCheck
-                      size={15}
-                      strokeWidth={1.75}
-                      color={tokens.accent.accentText}
-                    />
-                    <Text
-                      style={[
-                        styles.copyAllText,
-                        { color: tokens.accent.accentText },
-                      ]}
-                    >
-                      Alle Vorwerte übernehmen
-                    </Text>
-                  </Pressable>
-                ) : null}
-
-                {/* Set blocks */}
-                <View>
-                  {blockNumbers.map((setNumber) => {
-                    const blockSets = ex.sets.filter(
-                      (s) => s.setNumber === setNumber,
-                    );
-                    if (ex.sideMode === 'unilateral_split') {
-                      const left = blockSets.find((s) => s.side === 'left');
-                      const right = blockSets.find((s) => s.side === 'right');
-                      if (!left || !right) return null;
-                      const restSec = resolveRestSeconds({
-                        setRestOverrideSec:
-                          left.restSecondsOverride ?? right.restSecondsOverride,
-                        exerciseRestSec: ex.restSeconds,
-                        setType: left.setType,
-                        globalDefaults: globalRest,
-                      });
-                      return (
-                        <SplitSetRow
-                          key={`${ex.id}-${setNumber}`}
-                          setNumber={setNumber}
-                          setType={left.setType}
-                          loadMode={ex.loadMode}
-                          resolvedRestSeconds={restSec}
-                          left={left}
-                          right={right}
-                          onCycleSetType={() =>
-                            void updateSetBlockTypeOrRest(
-                              userId!,
-                              ex.id,
-                              setNumber,
-                              { setType: SET_TYPE_CYCLE[left.setType] },
-                            ).then(reload)
-                          }
-                          onPressRestChip={() => {
-                            setRestTarget({
-                              sessionExerciseId: ex.id,
-                              setNumber,
-                              currentSeconds: restSec,
-                              hasOverride:
-                                left.restSecondsOverride !== null ||
-                                right.restSecondsOverride !== null,
-                            });
-                            restSheetRef.current?.present();
-                          }}
-                          onCopyPrior={(_, prior) => {
-                            const targetId =
-                              _ === 'left' ? left.id : right.id;
-                            void copyPriorToSet(
-                              userId!,
-                              targetId,
-                              prior,
-                              ex.couplingMode,
-                            ).then(reload);
-                          }}
-                          onChangeField={(setId, field, value) =>
-                            void updateSetFieldValue(
-                              userId!,
-                              setId,
-                              field,
-                              value,
-                              ex.couplingMode,
-                            ).then(reload)
-                          }
-                          onToggleSide={(side, setId, nextDone) =>
-                            void handleToggleSplitSide(
-                              ex,
-                              left,
-                              right,
-                              side,
-                              setId,
-                              nextDone,
-                            )
-                          }
-                          onFocusField={(ctx) =>
-                            setFocusedField({ exerciseId: ex.id, ...ctx })
-                          }
+                    {hasOpenPriors ? (
+                      <Pressable
+                        accessibilityRole="button"
+                        onPress={() => void handleCopyAllPriors(ex)}
+                        style={({ pressed }) => [
+                          styles.copyAllBtn,
+                          {
+                            backgroundColor: tokens.inset,
+                            borderColor: tokens.hairlineStrong,
+                            opacity: pressed ? 0.8 : 1,
+                          },
+                        ]}
+                      >
+                        <CopyCheck
+                          size={15}
+                          strokeWidth={1.75}
+                          color={tokens.accent.accentText}
                         />
-                      );
-                    }
+                        <Text
+                          style={[
+                            styles.copyAllText,
+                            { color: tokens.accent.accentText },
+                          ]}
+                        >
+                          Alle Vorwerte übernehmen
+                        </Text>
+                      </Pressable>
+                    ) : null}
 
-                    const single = blockSets[0];
-                    if (!single) return null;
-                    const restSec = resolveRestSeconds({
-                      setRestOverrideSec: single.restSecondsOverride,
-                      exerciseRestSec: ex.restSeconds,
-                      setType: single.setType,
-                      globalDefaults: globalRest,
-                    });
-                    return (
-                      <BilateralSetRow
-                        key={single.id}
-                        setId={single.id}
-                        setNumber={setNumber}
-                        setType={single.setType}
-                        loadMode={ex.loadMode}
-                        weightKg={single.weightKg}
-                        reps={single.reps}
-                        isCompleted={single.isCompleted}
-                        prior={single.prior}
-                        prs={single.prs}
-                        resolvedRestSeconds={restSec}
-                        onCycleSetType={() =>
-                          void updateSetBlockTypeOrRest(
+                    {/* Set table with strict column headers */}
+                    <View>
+                      {ex.sideMode === 'unilateral_split' ? (
+                        <SplitSetTableHeader loadMode={ex.loadMode} />
+                      ) : (
+                        <BilateralSetTableHeader loadMode={ex.loadMode} />
+                      )}
+
+                      {blockNumbers.map((setNumber) => {
+                        const blockSets = ex.sets.filter(
+                          (s) => s.setNumber === setNumber,
+                        );
+                        if (ex.sideMode === 'unilateral_split') {
+                          const left = blockSets.find((s) => s.side === 'left');
+                          const right = blockSets.find((s) => s.side === 'right');
+                          if (!left || !right) return null;
+                          const restSec = resolveRestSeconds({
+                            setRestOverrideSec:
+                              left.restSecondsOverride ?? right.restSecondsOverride,
+                            exerciseRestSec: ex.restSeconds,
+                            setType: left.setType,
+                            globalDefaults: globalRest,
+                          });
+                          return (
+                            <SplitSetRow
+                              key={`${ex.id}-${setNumber}`}
+                              setNumber={setNumber}
+                              setType={left.setType}
+                              loadMode={ex.loadMode}
+                              resolvedRestSeconds={restSec}
+                              left={left}
+                              right={right}
+                              onCycleSetType={() =>
+                                void updateSetBlockTypeOrRest(
+                                  userId!,
+                                  ex.id,
+                                  setNumber,
+                                  { setType: SET_TYPE_CYCLE[left.setType] },
+                                ).then(reload)
+                              }
+                              onPressRestChip={() => {
+                                setRestTarget({
+                                  sessionExerciseId: ex.id,
+                                  setNumber,
+                                  currentSeconds: restSec,
+                                  hasOverride:
+                                    left.restSecondsOverride !== null ||
+                                    right.restSecondsOverride !== null,
+                                });
+                                restSheetRef.current?.present();
+                              }}
+                              onCopyPrior={(_, prior) => {
+                                const targetId =
+                                  _ === 'left' ? left.id : right.id;
+                                void copyPriorToSet(
+                                  userId!,
+                                  targetId,
+                                  prior,
+                                  ex.couplingMode,
+                                ).then(reload);
+                              }}
+                              onChangeField={(setId, field, value) =>
+                                void updateSetFieldValue(
+                                  userId!,
+                                  setId,
+                                  field,
+                                  value,
+                                  ex.couplingMode,
+                                ).then(reload)
+                              }
+                              onToggleSide={(side, setId, nextDone) =>
+                                void handleToggleSplitSide(
+                                  ex,
+                                  left,
+                                  right,
+                                  side,
+                                  setId,
+                                  nextDone,
+                                )
+                              }
+                              onFocusField={(ctx) =>
+                                setFocusedField({ exerciseId: ex.id, ...ctx })
+                              }
+                            />
+                          );
+                        }
+
+                        const single = blockSets[0];
+                        if (!single) return null;
+                        const restSec = resolveRestSeconds({
+                          setRestOverrideSec: single.restSecondsOverride,
+                          exerciseRestSec: ex.restSeconds,
+                          setType: single.setType,
+                          globalDefaults: globalRest,
+                        });
+                        return (
+                          <BilateralSetRow
+                            key={single.id}
+                            setId={single.id}
+                            setNumber={setNumber}
+                            setType={single.setType}
+                            loadMode={ex.loadMode}
+                            weightKg={single.weightKg}
+                            reps={single.reps}
+                            isCompleted={single.isCompleted}
+                            prior={single.prior}
+                            resolvedRestSeconds={restSec}
+                            onCycleSetType={() =>
+                              void updateSetBlockTypeOrRest(
+                                userId!,
+                                ex.id,
+                                setNumber,
+                                { setType: SET_TYPE_CYCLE[single.setType] },
+                              ).then(reload)
+                            }
+                            onPressRestChip={() => {
+                              setRestTarget({
+                                sessionExerciseId: ex.id,
+                                setNumber,
+                                currentSeconds: restSec,
+                                hasOverride: single.restSecondsOverride !== null,
+                              });
+                              restSheetRef.current?.present();
+                            }}
+                            onCopyPrior={(prior) =>
+                              void copyPriorToSet(
+                                userId!,
+                                single.id,
+                                prior,
+                                ex.couplingMode,
+                              ).then(reload)
+                            }
+                            onChangeField={(field, value) =>
+                              void updateSetFieldValue(
+                                userId!,
+                                single.id,
+                                field,
+                                value,
+                                ex.couplingMode,
+                              ).then(reload)
+                            }
+                            onToggleComplete={(nextDone) =>
+                              void handleToggleBilateral(ex, single, nextDone)
+                            }
+                            onFocusField={(ctx) =>
+                              setFocusedField({ exerciseId: ex.id, ...ctx })
+                            }
+                          />
+                        );
+                      })}
+                    </View>
+
+                    {/* Add / Remove set block controls */}
+                    <View style={styles.setFooterRow}>
+                      <Pressable
+                        accessibilityRole="button"
+                        onPress={() =>
+                          void addSetToSessionExercise(
                             userId!,
                             ex.id,
-                            setNumber,
-                            { setType: SET_TYPE_CYCLE[single.setType] },
+                            ex.sideMode,
                           ).then(reload)
                         }
-                        onPressRestChip={() => {
-                          setRestTarget({
-                            sessionExerciseId: ex.id,
-                            setNumber,
-                            currentSeconds: restSec,
-                            hasOverride: single.restSecondsOverride !== null,
-                          });
-                          restSheetRef.current?.present();
-                        }}
-                        onCopyPrior={(prior) =>
-                          void copyPriorToSet(
-                            userId!,
-                            single.id,
-                            prior,
-                            ex.couplingMode,
-                          ).then(reload)
-                        }
-                        onChangeField={(field, value) =>
-                          void updateSetFieldValue(
-                            userId!,
-                            single.id,
-                            field,
-                            value,
-                            ex.couplingMode,
-                          ).then(reload)
-                        }
-                        onToggleComplete={(nextDone) =>
-                          void handleToggleBilateral(ex, single, nextDone)
-                        }
-                        onFocusField={(ctx) =>
-                          setFocusedField({ exerciseId: ex.id, ...ctx })
-                        }
-                      />
-                    );
-                  })}
-                </View>
+                        style={({ pressed }) => [
+                          styles.addSetBtn,
+                          {
+                            backgroundColor: tokens.inset,
+                            borderColor: tokens.hairlineStrong,
+                            opacity: pressed ? 0.8 : 1,
+                          },
+                        ]}
+                      >
+                        <Plus size={15} strokeWidth={2} color={tokens.ink} />
+                        <Text style={[styles.addSetText, { color: tokens.ink }]}>
+                          Satz hinzufügen
+                        </Text>
+                      </Pressable>
+                      {blockNumbers.length > 1 ? (
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel="Letzten Satz entfernen"
+                          onPress={() =>
+                            void removeSetBlockFromSessionExercise(
+                              userId!,
+                              ex.id,
+                              blockNumbers[blockNumbers.length - 1],
+                            ).then(reload)
+                          }
+                          style={[
+                            styles.removeLastBtn,
+                            {
+                              backgroundColor: tokens.card,
+                              borderColor: tokens.hairlineStrong,
+                            },
+                          ]}
+                        >
+                          <Minus size={16} color={tokens.inkSecondary} />
+                        </Pressable>
+                      ) : null}
+                    </View>
 
-                {/* Add / Remove set block controls */}
-                <View style={styles.setFooterRow}>
-                  <Pressable
-                    accessibilityRole="button"
-                    onPress={() =>
-                      void addSetToSessionExercise(
-                        userId!,
-                        ex.id,
-                        ex.sideMode,
-                      ).then(reload)
-                    }
-                    style={({ pressed }) => [
-                      styles.addSetBtn,
-                      {
-                        backgroundColor: tokens.inset,
-                        borderColor: tokens.hairlineStrong,
-                        opacity: pressed ? 0.8 : 1,
-                      },
-                    ]}
-                  >
-                    <Plus size={15} strokeWidth={2} color={tokens.ink} />
-                    <Text style={[styles.addSetText, { color: tokens.ink }]}>
-                      Satz hinzufügen
-                    </Text>
-                  </Pressable>
-                  {blockNumbers.length > 1 ? (
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel="Letzten Satz entfernen"
-                      onPress={() =>
-                        void removeSetBlockFromSessionExercise(
-                          userId!,
-                          ex.id,
-                          blockNumbers[blockNumbers.length - 1],
-                        ).then(reload)
-                      }
-                      style={[
-                        styles.removeLastBtn,
-                        {
-                          backgroundColor: tokens.card,
-                          borderColor: tokens.hairlineStrong,
-                        },
-                      ]}
-                    >
-                      <Minus size={16} color={tokens.inkSecondary} />
-                    </Pressable>
-                  ) : null}
-                </View>
-
-                {/* Compact move arrows inside header sheet alternative */}
-                <View style={styles.reorderStrip}>
-                  <Pressable
-                    accessibilityRole="button"
-                    disabled={exIdx === 0}
-                    onPress={() => void handleMoveExercise(exIdx, -1)}
-                    style={[
-                      styles.tinyAction,
-                      { opacity: exIdx === 0 ? 0.35 : 1 },
-                    ]}
-                  >
-                    <ArrowUp size={14} color={tokens.inkMuted} />
-                    <Text style={[styles.caption, { color: tokens.inkMuted }]}>
-                      Hoch
-                    </Text>
-                  </Pressable>
-                  <Pressable
-                    accessibilityRole="button"
-                    disabled={exIdx === session.exercises.length - 1}
-                    onPress={() => void handleMoveExercise(exIdx, 1)}
-                    style={[
-                      styles.tinyAction,
-                      {
-                        opacity:
-                          exIdx === session.exercises.length - 1 ? 0.35 : 1,
-                      },
-                    ]}
-                  >
-                    <ArrowDown size={14} color={tokens.inkMuted} />
-                    <Text style={[styles.caption, { color: tokens.inkMuted }]}>
-                      Runter
-                    </Text>
-                  </Pressable>
-                </View>
+                    {/* Compact move arrows */}
+                    <View style={styles.reorderStrip}>
+                      <Pressable
+                        accessibilityRole="button"
+                        disabled={exIdx === 0}
+                        onPress={() => void handleMoveExercise(exIdx, -1)}
+                        style={[
+                          styles.tinyAction,
+                          { opacity: exIdx === 0 ? 0.35 : 1 },
+                        ]}
+                      >
+                        <ArrowUp size={14} color={tokens.inkMuted} />
+                        <Text style={[styles.caption, { color: tokens.inkMuted }]}>
+                          Hoch
+                        </Text>
+                      </Pressable>
+                      <Pressable
+                        accessibilityRole="button"
+                        disabled={exIdx === session.exercises.length - 1}
+                        onPress={() => void handleMoveExercise(exIdx, 1)}
+                        style={[
+                          styles.tinyAction,
+                          {
+                            opacity:
+                              exIdx === session.exercises.length - 1 ? 0.35 : 1,
+                          },
+                        ]}
+                      >
+                        <ArrowDown size={14} color={tokens.inkMuted} />
+                        <Text style={[styles.caption, { color: tokens.inkMuted }]}>
+                          Runter
+                        </Text>
+                      </Pressable>
+                    </View>
+                  </>
+                ) : null}
               </View>
             </HairlineCard>
           );
@@ -1253,15 +1670,52 @@ export default function ActiveWorkoutScreen() {
       <BottomSheetShell
         ref={optionsSheetRef}
         title={sheetEx?.exerciseNameSnapshot ?? 'Übungsoptionen'}
+        onDismiss={handleOptionsDismiss}
       >
         {sheetEx ? (
           <View style={styles.sheetBody}>
-            <View style={styles.sheetGroup}>
-              <Text style={[styles.caption, { color: tokens.inkMuted }]}>
-                Lastmodus · {LOAD_MODE_LABELS[sheetEx.loadMode].label}
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => dismissOptionsThen(() => openNoteEditor(sheetEx))}
+              style={({ pressed }) => [
+                styles.sheetActionRow,
+                {
+                  borderColor: sheetEx.exerciseNote
+                    ? tokens.accent.accentBorder
+                    : tokens.hairlineStrong,
+                  backgroundColor: sheetEx.exerciseNote
+                    ? tokens.accent.accentSubtleBg
+                    : tokens.inset,
+                  opacity: pressed ? 0.85 : 1,
+                },
+              ]}
+            >
+              <StickyNote
+                size={16}
+                strokeWidth={1.75}
+                color={
+                  sheetEx.exerciseNote
+                    ? tokens.accent.accentText
+                    : tokens.ink
+                }
+              />
+              <Text
+                style={[
+                  styles.sheetActionText,
+                  {
+                    color: sheetEx.exerciseNote
+                      ? tokens.accent.accentText
+                      : tokens.ink,
+                  },
+                ]}
+              >
+                {sheetEx.exerciseNote ? 'Notiz bearbeiten' : 'Notiz'}
               </Text>
-              <SegmentedSwitch
-                options={LOAD_OPTIONS}
+            </Pressable>
+
+            <View style={styles.sheetGroup}>
+              <LoadModeSelector
+                label={`Lastmodus · ${LOAD_MODE_LABELS[sheetEx.loadMode].label}`}
                 value={sheetEx.loadMode}
                 onChange={(mode) =>
                   void updateSessionExerciseConfig(userId!, sheetEx.id, {
@@ -1272,73 +1726,78 @@ export default function ActiveWorkoutScreen() {
             </View>
 
             <View style={styles.sheetGroup}>
-              <Text style={[styles.caption, { color: tokens.inkMuted }]}>
-                Standard-Satzpause für diese Übung
-              </Text>
-              <View style={styles.restAdjustRow}>
+              <RulerPicker
+                label={
+                  sheetEx.restSeconds !== null
+                    ? 'Standard-Satzpause (Übung)'
+                    : 'Standard-Satzpause (Auto)'
+                }
+                value={sheetEx.restSeconds ?? globalRest.working}
+                min={0}
+                max={300}
+                step={5}
+                majorTickEvery={6}
+                formatValue={(sec) =>
+                  sheetEx.restSeconds !== null
+                    ? formatRestDuration(sec)
+                    : `Auto (${formatRestDuration(sec)})`
+                }
+                formatTickLabel={formatRestDuration}
+                onChange={(sec) => handleScrubExerciseRest(sheetEx.id, sec)}
+              />
+              {sheetEx.restSeconds !== null ? (
                 <ActionButton
                   variant="secondary"
-                  label="-15s"
-                  onPress={() =>
+                  label="Satzpause auf Auto zurücksetzen"
+                  onPress={() => {
+                    if (exerciseRestTimeoutRef.current !== null) {
+                      clearTimeout(exerciseRestTimeoutRef.current);
+                      exerciseRestTimeoutRef.current = null;
+                    }
                     void updateSessionExerciseConfig(userId!, sheetEx.id, {
-                      restSeconds: Math.max(
-                        0,
-                        (sheetEx.restSeconds ?? 120) - 15,
-                      ),
-                    }).then(reload)
-                  }
+                      restSeconds: null,
+                    }).then(reload);
+                  }}
                 />
-                <Text style={[styles.monoVal, { color: tokens.ink }]}>
-                  {sheetEx.restSeconds !== null
-                    ? formatRestDuration(sheetEx.restSeconds)
-                    : 'Auto'}
-                </Text>
-                <ActionButton
-                  variant="secondary"
-                  label="+15s"
-                  onPress={() =>
-                    void updateSessionExerciseConfig(userId!, sheetEx.id, {
-                      restSeconds: (sheetEx.restSeconds ?? 120) + 15,
-                    }).then(reload)
-                  }
-                />
-              </View>
+              ) : null}
             </View>
 
             {sheetEx.sideMode === 'unilateral_split' ? (
               <View style={styles.sheetGroup}>
-                <Text style={[styles.caption, { color: tokens.inkMuted }]}>
-                  Seitenwechsel-Pause
-                </Text>
-                <View style={styles.restAdjustRow}>
-                  <ActionButton
-                    variant="secondary"
-                    label="-15s"
-                    onPress={() =>
-                      void updateSessionExerciseConfig(userId!, sheetEx.id, {
-                        sideSwitchRestSeconds: Math.max(
-                          0,
-                          sheetEx.sideSwitchRestSeconds - 15,
-                        ),
-                      }).then(reload)
-                    }
-                  />
-                  <Text style={[styles.monoVal, { color: tokens.ink }]}>
-                    {sheetEx.sideSwitchRestSeconds}s
-                  </Text>
-                  <ActionButton
-                    variant="secondary"
-                    label="+15s"
-                    onPress={() =>
-                      void updateSessionExerciseConfig(userId!, sheetEx.id, {
-                        sideSwitchRestSeconds:
-                          sheetEx.sideSwitchRestSeconds + 15,
-                      }).then(reload)
-                    }
-                  />
-                </View>
+                <RulerPicker
+                  label="Seitenwechsel-Pause"
+                  value={sheetEx.sideSwitchRestSeconds}
+                  min={0}
+                  max={300}
+                  step={5}
+                  majorTickEvery={6}
+                  formatValue={formatRestDuration}
+                  formatTickLabel={formatRestDuration}
+                  onChange={(sec) => handleScrubSideSwitchRest(sheetEx.id, sec)}
+                />
               </View>
             ) : null}
+
+            <Pressable
+              accessibilityRole="button"
+              onPress={() =>
+                dismissOptionsThen(() => {
+                  void openExerciseDetail(sheetEx);
+                })
+              }
+              style={[
+                styles.sheetActionRow,
+                {
+                  borderColor: tokens.hairlineStrong,
+                  backgroundColor: tokens.inset,
+                },
+              ]}
+            >
+              <Info size={16} strokeWidth={1.75} color={tokens.ink} />
+              <Text style={[styles.sheetActionText, { color: tokens.ink }]}>
+                Übungsdetails &amp; Ausführung
+              </Text>
+            </Pressable>
 
             <Pressable
               accessibilityRole="button"
@@ -1389,6 +1848,148 @@ export default function ActiveWorkoutScreen() {
         ) : null}
       </BottomSheetShell>
 
+      {/* Exercise Note Bottom Sheet */}
+      <BottomSheetShell
+        ref={noteSheetRef}
+        title={
+          noteTarget ? `Notiz · ${noteTarget.exerciseName}` : 'Übungsnotiz'
+        }
+      >
+        {noteTarget ? (
+          <View style={styles.sheetBody}>
+            <BottomSheetTextInput
+              value={noteDraftText}
+              onChangeText={setNoteDraftText}
+              multiline
+              numberOfLines={4}
+              textAlignVertical="top"
+              placeholder="Notiz zur Ausführung, Sitzhöhe oder Gewicht…"
+              placeholderTextColor={tokens.inkMuted}
+              accessibilityLabel="Notiztext"
+              style={[
+                styles.noteInput,
+                {
+                  backgroundColor: tokens.canvas,
+                  borderColor: tokens.inputBorder,
+                  color: tokens.ink,
+                },
+              ]}
+            />
+
+            <View style={styles.sheetGroup}>
+              <Text style={[styles.caption, { color: tokens.inkMuted }]}>
+                Gültigkeit der Notiz
+              </Text>
+              <View
+                accessibilityRole="radiogroup"
+                accessibilityLabel="Gültigkeit der Notiz"
+                style={styles.scopeList}
+              >
+                {NOTE_SCOPE_OPTIONS.map((opt) => {
+                  const selected = noteDraftScope === opt.value;
+                  return (
+                    <Pressable
+                      key={opt.value}
+                      accessibilityRole="radio"
+                      accessibilityState={{ checked: selected }}
+                      onPress={() => setNoteDraftScope(opt.value)}
+                      style={({ pressed }) => [
+                        styles.scopeOption,
+                        {
+                          backgroundColor: selected
+                            ? tokens.accent.accentSubtleBg
+                            : tokens.inset,
+                          borderColor: selected
+                            ? tokens.accent.accentBorder
+                            : tokens.hairlineStrong,
+                          opacity: pressed ? 0.85 : 1,
+                        },
+                      ]}
+                    >
+                      <View
+                        style={[
+                          styles.scopeRadio,
+                          {
+                            backgroundColor: selected
+                              ? tokens.accent.accentFill
+                              : 'transparent',
+                            borderColor: selected
+                              ? tokens.accent.accentBorder
+                              : tokens.inputBorder,
+                          },
+                        ]}
+                      >
+                        {selected ? (
+                          <Check
+                            size={12}
+                            strokeWidth={2.5}
+                            color={tokens.accent.onAccentText}
+                          />
+                        ) : null}
+                      </View>
+                      <View style={styles.scopeTextCol}>
+                        <Text
+                          style={[
+                            styles.sheetActionText,
+                            { color: selected ? tokens.inkBlack : tokens.ink },
+                          ]}
+                        >
+                          {opt.label}
+                        </Text>
+                        <Text
+                          style={[
+                            styles.caption,
+                            { color: selected ? tokens.ink : tokens.inkMuted },
+                          ]}
+                        >
+                          {opt.description}
+                        </Text>
+                      </View>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
+
+            <ActionButton
+              variant="primary"
+              label="Notiz speichern"
+              onPress={() => void handleSaveNote()}
+            />
+
+            {noteTarget.hasExistingNote ? (
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => void handleDeleteNote()}
+                style={({ pressed }) => [
+                  styles.sheetActionRow,
+                  {
+                    borderColor: tokens.semantic.error.border,
+                    backgroundColor: tokens.semantic.error.subtleBg,
+                    justifyContent: 'center',
+                    opacity: pressed ? 0.85 : 1,
+                  },
+                ]}
+              >
+                <Trash2
+                  size={16}
+                  strokeWidth={1.75}
+                  color={tokens.semantic.error.fg}
+                />
+                <Text
+                  style={[
+                    styles.sheetActionText,
+                    { color: tokens.semantic.error.fg },
+                  ]}
+                >
+                  Notiz löschen
+                </Text>
+              </Pressable>
+            ) : null}
+          </View>
+        ) : null}
+      </BottomSheetShell>
+
       {/* Per-Set Rest Override Bottom Sheet */}
       <BottomSheetShell ref={restSheetRef} title="Satzpause anpassen">
         {restTarget ? (
@@ -1396,52 +1997,32 @@ export default function ActiveWorkoutScreen() {
             <Text style={[styles.caption, { color: tokens.inkSecondary }]}>
               Priorität: Satzwert &gt; Übungswert &gt; Global
             </Text>
-            <View style={styles.restAdjustRow}>
-              <ActionButton
-                variant="secondary"
-                label="-15s"
-                onPress={() => {
-                  const next = Math.max(0, restTarget.currentSeconds - 15);
-                  setRestTarget({
-                    ...restTarget,
-                    currentSeconds: next,
-                    hasOverride: true,
-                  });
-                  void updateSetBlockTypeOrRest(
-                    userId!,
-                    restTarget.sessionExerciseId,
-                    restTarget.setNumber,
-                    { restSecondsOverride: next },
-                  ).then(reload);
-                }}
-              />
-              <Text style={[styles.monoHero, { color: tokens.inkBlack }]}>
-                {formatRestDuration(restTarget.currentSeconds)}
-              </Text>
-              <ActionButton
-                variant="secondary"
-                label="+15s"
-                onPress={() => {
-                  const next = restTarget.currentSeconds + 15;
-                  setRestTarget({
-                    ...restTarget,
-                    currentSeconds: next,
-                    hasOverride: true,
-                  });
-                  void updateSetBlockTypeOrRest(
-                    userId!,
-                    restTarget.sessionExerciseId,
-                    restTarget.setNumber,
-                    { restSecondsOverride: next },
-                  ).then(reload);
-                }}
-              />
-            </View>
+            <RulerPicker
+              label="Satzpause (0:00 – 5:00)"
+              value={restTarget.currentSeconds}
+              min={0}
+              max={300}
+              step={5}
+              majorTickEvery={6}
+              formatValue={formatRestDuration}
+              formatTickLabel={formatRestDuration}
+              onChange={(next) =>
+                handleScrubSetRestOverride(
+                  restTarget.sessionExerciseId,
+                  restTarget.setNumber,
+                  next,
+                )
+              }
+            />
             {restTarget.hasOverride ? (
               <ActionButton
                 variant="secondary"
                 label="Auf Standard zurücksetzen"
                 onPress={() => {
+                  if (setRestTimeoutRef.current !== null) {
+                    clearTimeout(setRestTimeoutRef.current);
+                    setRestTimeoutRef.current = null;
+                  }
                   restSheetRef.current?.dismiss();
                   void updateSetBlockTypeOrRest(
                     userId!,
@@ -1519,18 +2100,77 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: spacing.xs,
   },
-  exHeaderTrigger: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: spacing.sm,
+  exThumbBtn: {
+    borderRadius: radii.sm,
   },
   exTitleCol: {
     flex: 1,
+    minWidth: 0,
     gap: 2,
+  },
+  exHeaderRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
   },
   exTitle: {
     ...typography.titleSm,
+  },
+  collapsedSummary: {
+    ...typography.monoCaption,
+  },
+  collapsedNoteRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    marginTop: 2,
+  },
+  noteBanner: {
+    borderWidth: 1,
+    borderRadius: radii.sm,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.xs,
+    gap: 4,
+  },
+  noteBannerHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  noteScopeTag: {
+    ...typography.badge,
+  },
+  noteInput: {
+    minHeight: 96,
+    borderWidth: 1,
+    borderRadius: radii.sm,
+    padding: spacing.sm,
+    ...typography.bodySm,
+  },
+  scopeList: {
+    gap: spacing.xs,
+  },
+  scopeOption: {
+    minHeight: MIN_TOUCH_TARGET,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.xs,
+    borderRadius: radii.sm,
+    borderWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+  },
+  scopeRadio: {
+    width: 20,
+    height: 20,
+    borderRadius: radii.full,
+    borderWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  scopeTextCol: {
+    flex: 1,
+    minWidth: 0,
+    gap: 2,
   },
   muscleRow: {
     flexDirection: 'row',
@@ -1638,12 +2278,6 @@ const styles = StyleSheet.create({
   sheetGroup: {
     gap: 6,
   },
-  restAdjustRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: spacing.sm,
-  },
   sheetActionRow: {
     minHeight: MIN_TOUCH_TARGET,
     paddingHorizontal: spacing.sm,
@@ -1658,12 +2292,6 @@ const styles = StyleSheet.create({
   },
   monoMeta: {
     ...typography.monoCaption,
-  },
-  monoVal: {
-    ...typography.monoData,
-  },
-  monoHero: {
-    ...typography.monoHero,
   },
   caption: {
     ...typography.caption,

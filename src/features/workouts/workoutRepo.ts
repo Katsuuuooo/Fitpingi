@@ -31,6 +31,15 @@ import {
   type SplitSide,
 } from '@/domain/workouts/couplingState';
 import {
+  buildExerciseNoteKey,
+  consumeNextOnlyNotesForCompletedSession,
+  deleteExerciseNote,
+  resolveExerciseNoteForSession,
+  upsertExerciseNote,
+  type ExerciseNoteScope,
+  type ResolvedExerciseNote,
+} from '@/domain/workouts/exerciseNotes';
+import {
   calculateExerciseVolumeKg,
   evaluateSessionExercisePrs,
   type DetectedPr,
@@ -40,7 +49,12 @@ import {
   type PriorMatchableSet,
   type PriorSetMatch,
 } from '@/domain/workouts/priorMatching';
-import { MMKV_KEYS, userStateStorage } from '@/storage/mmkv';
+import {
+  getExerciseNotesMap,
+  MMKV_KEYS,
+  setExerciseNotesMap,
+  userStateStorage,
+} from '@/storage/mmkv';
 import { enqueueOutboxItem, nextMonotonicUpdatedAt } from '@/sync/outbox';
 import { triggerBackgroundSync } from '@/sync/syncEngine';
 
@@ -75,6 +89,7 @@ export interface ActiveExerciseDetail {
   restSeconds: number | null;
   sideSwitchRestSeconds: number;
   notes: string | null;
+  exerciseNote: ResolvedExerciseNote | null;
   sets: ActiveSetRecord[];
   volumeKg: number | null;
 }
@@ -364,14 +379,13 @@ async function loadExerciseHistorySets(
         refCondition,
       ),
     )
-    .orderBy(desc(workoutSessions.completedAt));
+    .orderBy(desc(workoutSessions.completedAt), desc(workoutSessions.startedAt));
 
   if (prevExercises.length === 0) {
     return { lastCompletedSets: [], allHistoricalCompletedSets: [] };
   }
 
   const allSeIds = prevExercises.map((p) => p.sessionExerciseId);
-  const lastSeId = prevExercises[0].sessionExerciseId;
 
   const historicalSets = await db
     .select()
@@ -385,6 +399,15 @@ async function loadExerciseHistorySets(
       ),
     )
     .orderBy(asc(workoutSets.setNumber), asc(workoutSets.side));
+
+  const seIdsWithCompletedSets = new Set(
+    historicalSets.map((s) => s.sessionExerciseId),
+  );
+  // Pick the most recent completed session where this exercise actually had
+  // at least one completed set so skipped exercises never wipe prior history.
+  const lastSeId =
+    prevExercises.find((p) => seIdsWithCompletedSets.has(p.sessionExerciseId))
+      ?.sessionExerciseId ?? prevExercises[0].sessionExerciseId;
 
   const lastCompletedSets: PriorMatchableSet[] = [];
   const allHistoricalCompletedSets: {
@@ -502,6 +525,7 @@ async function hydrateSessionDetail(
   }
 
   const exercises: ActiveExerciseDetail[] = [];
+  const exerciseNotesMap = getExerciseNotesMap(userId);
 
   for (const e of exRows) {
     const rawSets = setsBySe.get(e.id) ?? [];
@@ -562,6 +586,17 @@ async function hydrateSessionDetail(
           ? musclesByCustom.get(e.customExerciseId) ?? []
           : [];
 
+    const noteKey = buildExerciseNoteKey(
+      e.exerciseSource,
+      e.catalogExerciseId ?? null,
+      e.customExerciseId ?? null,
+    );
+    const exerciseNote = resolveExerciseNoteForSession(
+      exerciseNotesMap,
+      noteKey,
+      session.id,
+    );
+
     exercises.push({
       id: e.id,
       sessionId: e.sessionId,
@@ -578,6 +613,7 @@ async function hydrateSessionDetail(
       restSeconds: e.restSeconds ?? null,
       sideSwitchRestSeconds: e.sideSwitchRestSeconds,
       notes: e.notes ?? null,
+      exerciseNote,
       volumeKg,
       sets: rawSets.map((s) => ({
         id: s.id,
@@ -2218,6 +2254,7 @@ export async function completeSession(
   options: { saveChangesToTemplate: boolean; nowMs?: number },
 ): Promise<void> {
   const nowMs = options.nowMs ?? Date.now();
+  let completedExerciseKeys: string[] = [];
 
   await runInTransaction(async () => {
     const rows = await db
@@ -2235,6 +2272,30 @@ export async function completeSession(
       return;
     }
     const session = rows[0];
+
+    const sessionExRefs = await db
+      .select({
+        exerciseSource: sessionExercises.exerciseSource,
+        catalogExerciseId: sessionExercises.catalogExerciseId,
+        customExerciseId: sessionExercises.customExerciseId,
+      })
+      .from(sessionExercises)
+      .where(
+        and(
+          eq(sessionExercises.sessionId, sessionId),
+          eq(sessionExercises.userId, userId),
+          isNull(sessionExercises.deletedAt),
+        ),
+      );
+    completedExerciseKeys = sessionExRefs
+      .map((ref) =>
+        buildExerciseNoteKey(
+          ref.exerciseSource,
+          ref.catalogExerciseId ?? null,
+          ref.customExerciseId ?? null,
+        ),
+      )
+      .filter((k): k is string => k !== null);
 
     if (options.saveChangesToTemplate && session.templateId) {
       const templateId = session.templateId;
@@ -2469,6 +2530,18 @@ export async function completeSession(
     });
   });
 
+  if (completedExerciseKeys.length > 0) {
+    const existingNotes = getExerciseNotesMap(userId);
+    const { nextMap, consumedKeys } = consumeNextOnlyNotesForCompletedSession(
+      existingNotes,
+      sessionId,
+      completedExerciseKeys,
+    );
+    if (consumedKeys.length > 0) {
+      setExerciseNotesMap(userId, nextMap);
+    }
+  }
+
   userStateStorage.remove(MMKV_KEYS.userState.activeSessionId);
   triggerBackgroundSync(userId);
   void import('@/features/reminders/reminderService')
@@ -2537,4 +2610,56 @@ export async function discardSession(
     .catch(() => undefined);
   endLiveWorkoutInBackground(userId);
   refreshTrainingWidgetInBackground(userId);
+}
+
+/**
+ * Saves or updates a persistent or next-workout-only note for an exercise.
+ */
+export function saveExerciseNote(
+  userId: string,
+  sessionId: string | null,
+  exercise: {
+    exerciseSource: ExerciseSource;
+    catalogExerciseId: string | null;
+    customExerciseId: string | null;
+  },
+  text: string,
+  scope: ExerciseNoteScope,
+  nowMs: number = Date.now(),
+): void {
+  const key = buildExerciseNoteKey(
+    exercise.exerciseSource,
+    exercise.catalogExerciseId,
+    exercise.customExerciseId,
+  );
+  if (!key) {
+    return;
+  }
+  const current = getExerciseNotesMap(userId);
+  const next = upsertExerciseNote(current, key, text, scope, sessionId, nowMs);
+  setExerciseNotesMap(userId, next);
+}
+
+/**
+ * Deletes any stored persistent or next-workout-only note for an exercise.
+ */
+export function clearExerciseNote(
+  userId: string,
+  exercise: {
+    exerciseSource: ExerciseSource;
+    catalogExerciseId: string | null;
+    customExerciseId: string | null;
+  },
+): void {
+  const key = buildExerciseNoteKey(
+    exercise.exerciseSource,
+    exercise.catalogExerciseId,
+    exercise.customExerciseId,
+  );
+  if (!key) {
+    return;
+  }
+  const current = getExerciseNotesMap(userId);
+  const next = deleteExerciseNote(current, key);
+  setExerciseNotesMap(userId, next);
 }
