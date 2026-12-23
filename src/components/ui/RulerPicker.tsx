@@ -223,6 +223,7 @@ export function RulerPicker({
   const isUserDraggingRef = useRef(false);
   const isMomentumRef = useRef(false);
   const hasInitializedRef = useRef(false);
+  const rangeKeyRef = useRef(`${min}:${max}:${safeStep}`);
   const lastReportedIndexRef = useRef(propIndex);
   const lastEmittedValueRef = useRef(snappedPropValue);
   const onChangeRef = useRef(onChange);
@@ -240,8 +241,29 @@ export function RulerPicker({
     [containerWidth, tickSpacing],
   );
 
-  // Sync external `value` changes when user is not actively scrubbing
+  // Sync external `value` or dynamic range (`min`/`max`/`step`) changes
   useEffect(() => {
+    const nextRangeKey = `${min}:${max}:${safeStep}`;
+    const rangeChanged = nextRangeKey !== rangeKeyRef.current;
+
+    if (rangeChanged) {
+      rangeKeyRef.current = nextRangeKey;
+      isUserDraggingRef.current = false;
+      isMomentumRef.current = false;
+      lastReportedIndexRef.current = propIndex;
+      lastEmittedValueRef.current = snappedPropValue;
+      setActiveIndex(propIndex);
+      if (containerWidth > 0) {
+        const offset = stepIndexToOffset(propIndex, tickSpacing, stepCount);
+        const frame = requestAnimationFrame(() => {
+          listRef.current?.scrollToOffset({ offset, animated: false });
+          hasInitializedRef.current = true;
+        });
+        return () => cancelAnimationFrame(frame);
+      }
+      return;
+    }
+
     if (isUserDraggingRef.current || isMomentumRef.current) {
       return;
     }
@@ -254,9 +276,18 @@ export function RulerPicker({
         listRef.current?.scrollToOffset({ offset, animated: true });
       }
     }
-  }, [containerWidth, propIndex, snappedPropValue, stepCount, tickSpacing]);
+  }, [
+    containerWidth,
+    max,
+    min,
+    propIndex,
+    safeStep,
+    snappedPropValue,
+    stepCount,
+    tickSpacing,
+  ]);
 
-  // Position ruler cleanly once layout width is measured (or range changes)
+  // Position ruler cleanly once layout width (or tick spacing) is measured
   useEffect(() => {
     if (containerWidth <= 0) return;
     const offset = stepIndexToOffset(
@@ -269,7 +300,7 @@ export function RulerPicker({
       hasInitializedRef.current = true;
     });
     return () => cancelAnimationFrame(frame);
-  }, [containerWidth, min, max, safeStep, stepCount, tickSpacing]);
+  }, [containerWidth, stepCount, tickSpacing]);
 
   const emitIndex = useCallback(
     (nextIndex: number, triggerHaptic: boolean) => {
@@ -474,11 +505,6 @@ export function RulerPicker({
     ],
   );
 
-  const initialOffset = useMemo(
-    () => stepIndexToOffset(propIndex, tickSpacing, stepCount),
-    [propIndex, stepCount, tickSpacing],
-  );
-
   return (
     <View
       testID={testID}
@@ -551,7 +577,6 @@ export function RulerPicker({
             snapToAlignment="start"
             scrollEventThrottle={16}
             getItemLayout={getItemLayout}
-            contentOffset={{ x: initialOffset, y: 0 }}
             initialNumToRender={45}
             maxToRenderPerBatch={45}
             windowSize={5}

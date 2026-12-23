@@ -132,15 +132,12 @@ export const BottomSheetShell = forwardRef<
   }, [backdropOpacity, mounted, runOpenAnimation, sheetTranslateY]);
 
   const handleClose = useCallback(() => {
-    if (!isOpenRef.current && !mounted) {
+    if (!isOpenRef.current) {
       return;
     }
-    const wasOpen = isOpenRef.current;
     isOpenRef.current = false;
     if (!mounted) {
-      if (wasOpen) {
-        onDismissRef.current?.();
-      }
+      onDismissRef.current?.();
       return;
     }
 
