@@ -30,7 +30,8 @@ import {
   type BottomSheetModalHandle as BottomSheetModal,
   type ExerciseDetailSheetData,
 } from '@/components/ui';
-import type { LoadMode, SetType, SideMode } from '@/db/schema';
+import { LoadModeSelector } from '@/components/ui/LoadModeSelector';
+import type { SetType, SideMode } from '@/db/schema';
 import { MUSCLE_LABELS_DE } from '@/domain/muscles';
 import { nextCouplingMode } from '@/domain/workouts/couplingState';
 import { formatRestDuration } from '@/domain/workouts/prAndVolume';
@@ -59,13 +60,6 @@ import { typography } from '@/theme/typography';
 const SIDE_OPTIONS: { value: SideMode; label: string }[] = [
   { value: 'bilateral', label: 'Beidseitig' },
   { value: 'unilateral_split', label: 'Links & Rechts' },
-];
-
-const LOAD_OPTIONS: { value: LoadMode; label: string; accessibilityLabel?: string }[] = [
-  { value: 'external_weight', label: 'kg', accessibilityLabel: 'Externes Gewicht' },
-  { value: 'weighted_bodyweight', label: '+kg', accessibilityLabel: 'Eigengewicht + Zusatz' },
-  { value: 'bodyweight', label: 'BW', accessibilityLabel: 'Eigengewicht' },
-  { value: 'assisted_bodyweight', label: '-kg', accessibilityLabel: 'Unterstützt' },
 ];
 
 const SET_TYPE_CYCLE: Record<SetType, SetType> = {
@@ -394,8 +388,8 @@ export default function TemplateEditorScreen() {
                 }
               />
 
-              <SegmentedSwitch
-                options={LOAD_OPTIONS}
+              <LoadModeSelector
+                label="Lastmodus"
                 value={ex.defaultLoadMode}
                 onChange={(mode) =>
                   void updateTemplateExerciseConfig(userId!, ex.id, {
