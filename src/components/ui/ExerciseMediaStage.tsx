@@ -24,11 +24,13 @@ export interface ExerciseMediaStageProps {
   showInstructions?: boolean;
 }
 
-const SOURCE_LABELS = {
+const SOURCE_LABELS: Readonly<
+  Record<'repdb' | 'movekit' | 'exercisedb', string | null>
+> = {
   repdb: 'RepDB',
-  movekit: 'MoveKit Preview',
+  movekit: null,
   exercisedb: 'ExerciseDB',
-} as const;
+};
 
 const REPDB_LOOP_INTERVAL_MS = 1100;
 
@@ -190,6 +192,9 @@ export function ExerciseMediaStage({
   const hasAnyVisual = canPlayVideo || activeImageUris.length > 0;
   const sourceBadge =
     resolved.sourceUsed !== 'none' ? SOURCE_LABELS[resolved.sourceUsed] : null;
+  const showFrameBadge =
+    resolved.detailKind === 'images_loop' && activeImageUris.length > 1;
+  const showBadgeRow = hasAnyVisual && (Boolean(sourceBadge) || showFrameBadge);
 
   return (
     <View style={styles.wrap}>
@@ -239,12 +244,14 @@ export function ExerciseMediaStage({
           </View>
         )}
 
-        {hasAnyVisual && sourceBadge ? (
+        {showBadgeRow ? (
           <View style={styles.badgeRow}>
-            <View style={styles.sourceBadge}>
-              <Text style={styles.sourceBadgeText}>{sourceBadge}</Text>
-            </View>
-            {resolved.detailKind === 'images_loop' && activeImageUris.length > 1 ? (
+            {sourceBadge ? (
+              <View style={styles.sourceBadge}>
+                <Text style={styles.sourceBadgeText}>{sourceBadge}</Text>
+              </View>
+            ) : null}
+            {showFrameBadge ? (
               <View style={styles.sourceBadge}>
                 <Text style={styles.sourceBadgeText}>
                   {(frameIndex % activeImageUris.length) + 1}/{activeImageUris.length}

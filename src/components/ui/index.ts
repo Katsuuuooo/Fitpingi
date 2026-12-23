@@ -46,9 +46,27 @@ export {
 export {
   MuscleHeatmap,
   MuscleSilhouette,
+  type MuscleGroup,
   type MuscleHeatmapProps,
+  type MuscleHeatmapSize,
   type MuscleSilhouetteProps,
 } from './MuscleHeatmap';
+export {
+  RulerPicker,
+  clampAndSnap,
+  clampValue,
+  formatRulerNumber,
+  getDefaultMajorTickEvery,
+  getStepCount,
+  getStepPrecision,
+  getTickSpacing,
+  offsetToStepIndex,
+  roundToPrecision,
+  stepIndexToOffset,
+  stepIndexToValue,
+  valueToStepIndex,
+  type RulerPickerProps,
+} from './RulerPicker';
 export {
   SegmentedSwitch,
   type SegmentedOption,
