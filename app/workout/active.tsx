@@ -8,6 +8,7 @@ import {
   ChevronUp,
   CopyCheck,
   Flame,
+  GripVertical,
   Info,
   Minus,
   MoreHorizontal,
@@ -30,6 +31,7 @@ import {
   Text,
   View,
 } from 'react-native';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { KeyboardStickyView } from 'react-native-keyboard-controller';
 import Animated, { FadeInDown, FadeOutUp } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -66,6 +68,16 @@ import {
 } from '@/domain/workouts/couplingState';
 import type { ExerciseNoteScope } from '@/domain/workouts/exerciseNotes';
 import { formatCollapsedExerciseSummary } from '@/domain/workouts/exerciseSummary';
+import { findNextOpenSet } from '@/domain/workouts/nextSet';
+import {
+  moveItemByIndex,
+  resolveDropIndex,
+} from '@/domain/workouts/reorderList';
+import {
+  resolveCurrentExerciseId,
+  resolveOpenExerciseId,
+  type AccordionOverride,
+} from '@/domain/workouts/exerciseAccordion';
 import {
   DEFAULT_GLOBAL_REST_SECONDS,
   formatRestDuration,
@@ -156,6 +168,55 @@ interface FocusedFieldCtx {
   prior: PriorSetMatch | null;
 }
 
+function ExerciseDragHandle({
+  exerciseName,
+  isDragging,
+  activeColor,
+  idleColor,
+  onStart,
+  onUpdate,
+  onEnd,
+  onFinalize,
+}: {
+  exerciseName: string;
+  isDragging: boolean;
+  activeColor: string;
+  idleColor: string;
+  onStart: () => void;
+  onUpdate: (translationY: number) => void;
+  onEnd: (translationY: number) => void;
+  onFinalize: () => void;
+}) {
+  const gesture = React.useMemo(
+    () =>
+      Gesture.Pan()
+        .runOnJS(true)
+        .minDistance(4)
+        .onStart(onStart)
+        .onUpdate((event) => onUpdate(event.translationY))
+        .onEnd((event) => onEnd(event.translationY))
+        .onFinalize(onFinalize),
+    [onEnd, onFinalize, onStart, onUpdate],
+  );
+
+  return (
+    <GestureDetector gesture={gesture}>
+      <View
+        accessible
+        accessibilityRole="button"
+        accessibilityLabel={`${exerciseName} ziehen zum Umsortieren`}
+        style={styles.iconBtn}
+      >
+        <GripVertical
+          size={18}
+          strokeWidth={1.75}
+          color={isDragging ? activeColor : idleColor}
+        />
+      </View>
+    </GestureDetector>
+  );
+}
+
 export default function ActiveWorkoutScreen() {
   const { tokens } = useTheme();
   const { userId } = useAuth();
@@ -168,9 +229,13 @@ export default function ActiveWorkoutScreen() {
   const detailSheetRef = useRef<BottomSheetModal>(null);
   const [detailExercise, setDetailExercise] =
     useState<ExerciseDetailSheetData | null>(null);
-  const [collapsedByExId, setCollapsedByExId] = useState<
-    Record<string, boolean>
-  >({});
+  const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const exerciseYRef = useRef<Record<string, number>>({});
+  const exerciseHeightRef = useRef<Record<string, number>>({});
+  const [draggingExId, setDraggingExId] = useState<string | null>(null);
+  const [dragOffsetY, setDragOffsetY] = useState(0);
+  const [accordionOverride, setAccordionOverride] =
+    useState<AccordionOverride | null>(null);
   const [noteTarget, setNoteTarget] = useState<{
     exerciseName: string;
     exerciseSource: ExerciseSource;
@@ -443,8 +508,10 @@ export default function ActiveWorkoutScreen() {
     [reload, session, userId],
   );
 
+  const currentExerciseId = resolveCurrentExerciseId(session?.exercises ?? []);
   const handleSkipTimer = useCallback(async () => {
     if (!userId || !session) return;
+    const next = findNextOpenSet(session.exercises, session.timerActiveSetId);
     await cancelRestTimerNotification();
     await updateSessionTimerState(userId, session.id, {
       timerEndsAtMs: null,
@@ -452,8 +519,15 @@ export default function ActiveWorkoutScreen() {
       timerActiveSetId: null,
       timerKind: null,
     });
+    if (next) {
+      setAccordionOverride({ anchor: currentExerciseId, openId: next.exerciseId });
+      const y = exerciseYRef.current[next.exerciseId];
+      if (y !== undefined) {
+        scrollRef.current?.scrollTo({ y: Math.max(0, y - spacing.sm), animated: true });
+      }
+    }
     await reload();
-  }, [reload, session, userId]);
+  }, [currentExerciseId, reload, session, userId]);
 
   const handleAdjustTimer = useCallback(
     async (deltaSec: number) => {
@@ -568,12 +642,65 @@ export default function ActiveWorkoutScreen() {
     [reload, userId],
   );
 
-  const toggleExerciseCollapsed = useCallback((exerciseId: string) => {
-    setCollapsedByExId((prev) => ({
-      ...prev,
-      [exerciseId]: !prev[exerciseId],
-    }));
+  const openExerciseId = resolveOpenExerciseId(
+    currentExerciseId,
+    accordionOverride,
+  );
+  const handleDragStart = useCallback((exerciseId: string) => {
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(
+      () => undefined,
+    );
+    setDraggingExId(exerciseId);
+    setDragOffsetY(0);
   }, []);
+
+  const handleDragUpdate = useCallback((translationY: number) => {
+    setDragOffsetY(translationY);
+  }, []);
+
+  const handleDragFinalize = useCallback(() => {
+    setDraggingExId(null);
+    setDragOffsetY(0);
+  }, []);
+
+  const handleDragEnd = useCallback(
+    (exIdx: number, translationY: number) => {
+      if (!session || !userId) {
+        handleDragFinalize();
+        return;
+      }
+      const heights = session.exercises.map(
+        (item) => exerciseHeightRef.current[item.id] ?? 84,
+      );
+      const toIdx = resolveDropIndex(exIdx, translationY, heights);
+      handleDragFinalize();
+      if (toIdx !== exIdx) {
+        const reordered = moveItemByIndex(session.exercises, exIdx, toIdx);
+        void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(
+          () => undefined,
+        );
+        setSession((prev) =>
+          prev ? { ...prev, exercises: reordered } : prev,
+        );
+        void reorderSessionExercises(
+          userId,
+          session.id,
+          reordered.map((item) => item.id),
+        ).then(() => reload());
+      }
+    },
+    [handleDragFinalize, reload, session, userId],
+  );
+
+  const toggleExerciseCollapsed = useCallback(
+    (exerciseId: string) => {
+      setAccordionOverride({
+        anchor: currentExerciseId,
+        openId: openExerciseId === exerciseId ? null : exerciseId,
+      });
+    },
+    [currentExerciseId, openExerciseId],
+  );
 
   const openNoteEditor = useCallback((ex: ActiveExerciseDetail) => {
     setNoteTarget({
@@ -1040,6 +1167,8 @@ export default function ActiveWorkoutScreen() {
       ) : null}
 
       <ScrollView
+        ref={scrollRef}
+        scrollEnabled={draggingExId === null}
         contentContainerStyle={[
           styles.content,
           { paddingBottom: Math.max(insets.bottom, spacing.md) + 120 },
@@ -1047,7 +1176,7 @@ export default function ActiveWorkoutScreen() {
         keyboardShouldPersistTaps="handled"
       >
         {session.exercises.map((ex, exIdx) => {
-          const isCollapsed = Boolean(collapsedByExId[ex.id]);
+          const isCollapsed = ex.id !== openExerciseId;
           const collapsedSummary = formatCollapsedExerciseSummary({
             sets: ex.sets,
             sideMode: ex.sideMode,
@@ -1070,8 +1199,26 @@ export default function ActiveWorkoutScreen() {
                 : 'Nur dieses Training'
             : null;
 
+          const isDragging = draggingExId === ex.id;
+
           return (
-            <HairlineCard key={ex.id} padding="compact">
+            <View
+              key={ex.id}
+              onLayout={(e) => {
+                exerciseYRef.current[ex.id] = e.nativeEvent.layout.y;
+                exerciseHeightRef.current[ex.id] = e.nativeEvent.layout.height;
+              }}
+              style={
+                isDragging
+                  ? {
+                      zIndex: 50,
+                      transform: [{ translateY: dragOffsetY }],
+                      opacity: 0.94,
+                    }
+                  : undefined
+              }
+            >
+            <HairlineCard padding="compact">
               <View style={styles.exCard}>
                 {/* Exercise header */}
                 <View style={styles.exHeader}>
@@ -1201,6 +1348,19 @@ export default function ActiveWorkoutScreen() {
                         color={tokens.inkSecondary}
                       />
                     </Pressable>
+
+                    {session.exercises.length > 1 ? (
+                      <ExerciseDragHandle
+                        exerciseName={ex.exerciseNameSnapshot}
+                        isDragging={isDragging}
+                        activeColor={tokens.accent.accentText}
+                        idleColor={tokens.inkMuted}
+                        onStart={() => handleDragStart(ex.id)}
+                        onUpdate={handleDragUpdate}
+                        onEnd={(y) => handleDragEnd(exIdx, y)}
+                        onFinalize={handleDragFinalize}
+                      />
+                    ) : null}
                   </View>
                 </View>
 
@@ -1546,6 +1706,7 @@ export default function ActiveWorkoutScreen() {
                 ) : null}
               </View>
             </HairlineCard>
+            </View>
           );
         })}
 

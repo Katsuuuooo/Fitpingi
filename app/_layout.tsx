@@ -12,7 +12,11 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { KeyboardProvider } from 'react-native-keyboard-controller';
-import { SafeAreaProvider } from 'react-native-safe-area-context';
+import {
+  SafeAreaInsetsContext,
+  SafeAreaProvider,
+  useSafeAreaInsets,
+} from 'react-native-safe-area-context';
 
 import { ActionButton, GlobalActiveWorkoutBar, StatusBanner } from '@/components/ui';
 import { initializeDatabase } from '@/db/client';
@@ -79,6 +83,8 @@ function RootNavigator() {
   const { tokens } = useTheme();
   const segments = useSegments();
   const router = useRouter();
+  const insets = useSafeAreaInsets();
+  const [workoutBarVisible, setWorkoutBarVisible] = useState(false);
 
   useEffect(() => {
     if (isLoading) {
@@ -123,7 +129,10 @@ function RootNavigator() {
 
   return (
     <View style={styles.root}>
-      <GlobalActiveWorkoutBar />
+      <GlobalActiveWorkoutBar onVisibilityChange={setWorkoutBarVisible} />
+      <SafeAreaInsetsContext.Provider
+        value={workoutBarVisible ? { ...insets, top: 0 } : insets}
+      >
       <Stack
         screenOptions={{
         headerStyle: { backgroundColor: tokens.canvas },
@@ -232,6 +241,7 @@ function RootNavigator() {
         }}
       />
       </Stack>
+      </SafeAreaInsetsContext.Provider>
     </View>
   );
 }

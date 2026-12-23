@@ -10,8 +10,10 @@ import {
   Copy,
   CopyPlus,
   Plus,
+  Redo2,
   Sparkles,
   Trash2,
+  Undo2,
 } from 'lucide-react-native';
 import React, { useCallback, useMemo, useRef, useState } from 'react';
 import {
@@ -45,6 +47,13 @@ import {
   summarizeNutritionDay,
 } from '@/domain/nutrition/nutritionMath';
 import {
+  createUndoRedoState,
+  popRedo,
+  popUndo,
+  pushUndoRedoAction,
+  type UndoRedoState,
+} from '@/domain/nutrition/undoRedoStack';
+import {
   addIsoDays,
   formatWeekdayShortDe,
 } from '@/domain/planner/scheduler';
@@ -53,6 +62,7 @@ import {
   deleteNutritionEntry,
   duplicateNutritionEntry,
   listEntriesForLogicalDate,
+  restoreNutritionEntry,
   updateNutritionEntry,
   type NutritionEntryRecord,
 } from '@/features/nutrition/nutritionRepo';
@@ -75,17 +85,25 @@ function isAiEstimate(entry: NutritionEntryRecord): boolean {
   return entry.source === 'ai' || entry.verificationStatus === 'unverified_estimate';
 }
 
-function SwipeToDuplicateRow({
+function SwipeableNutritionRow({
   onDuplicate,
-  accessibilityLabel,
+  onDelete,
+  duplicateAccessibilityLabel,
+  deleteAccessibilityLabel,
   accentFill,
   onAccentText,
+  deleteBg,
+  deleteFg,
   children,
 }: {
   onDuplicate: () => void;
-  accessibilityLabel: string;
+  onDelete: () => void;
+  duplicateAccessibilityLabel: string;
+  deleteAccessibilityLabel: string;
   accentFill: string;
   onAccentText: string;
+  deleteBg: string;
+  deleteFg: string;
   children: React.ReactNode;
 }) {
   const swipeRef = useRef<SwipeableMethods>(null);
@@ -93,30 +111,55 @@ function SwipeToDuplicateRow({
   return (
     <ReanimatedSwipeable
       ref={swipeRef}
+      overshootLeft={false}
       overshootRight={false}
+      leftThreshold={44}
       rightThreshold={44}
+      renderLeftActions={() => (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={deleteAccessibilityLabel}
+          onPress={() => {
+            swipeRef.current?.close();
+            onDelete();
+          }}
+          style={[
+            styles.swipeAction,
+            { backgroundColor: deleteBg },
+          ]}
+        >
+          <Trash2 size={18} strokeWidth={2} color={deleteFg} />
+          <Text style={[styles.swipeActionText, { color: deleteFg }]}>
+            Löschen
+          </Text>
+        </Pressable>
+      )}
       renderRightActions={() => (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={accessibilityLabel}
+          accessibilityLabel={duplicateAccessibilityLabel}
           onPress={() => {
             swipeRef.current?.close();
             onDuplicate();
           }}
           style={[
-            styles.swipeDuplicateAction,
+            styles.swipeAction,
             { backgroundColor: accentFill },
           ]}
         >
           <CopyPlus size={18} strokeWidth={2} color={onAccentText} />
-          <Text style={[styles.swipeDuplicateText, { color: onAccentText }]}>
+          <Text style={[styles.swipeActionText, { color: onAccentText }]}>
             Duplizieren
           </Text>
         </Pressable>
       )}
-      onSwipeableOpen={() => {
+      onSwipeableOpen={(direction) => {
         swipeRef.current?.close();
-        onDuplicate();
+        if (direction === 'right') {
+          onDelete();
+        } else {
+          onDuplicate();
+        }
       }}
     >
       {children}
@@ -143,6 +186,10 @@ export default function NutritionScreen() {
   const [editTimeText, setEditTimeText] = useState('');
   const [editError, setEditError] = useState<string | null>(null);
   const [savingEdit, setSavingEdit] = useState(false);
+  const [history, setHistory] = useState<
+    UndoRedoState<{ kind: 'delete' | 'duplicate'; entryId: string }>
+  >(() => createUndoRedoState());
+  const [historyBusy, setHistoryBusy] = useState(false);
 
   const loadDay = useCallback(
     async (dateIso: string) => {
@@ -267,7 +314,10 @@ export default function NutritionScreen() {
         void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(
           () => undefined,
         );
-        await duplicateNutritionEntry(userId, entry.id);
+        const created = await duplicateNutritionEntry(userId, entry.id);
+        setHistory((prev) =>
+          pushUndoRedoAction(prev, { kind: 'duplicate', entryId: created.id }),
+        );
         await loadDay(selectedDate);
       } catch {
         setErrorMessage('Eintrag konnte nicht dupliziert werden.');
@@ -275,6 +325,71 @@ export default function NutritionScreen() {
     },
     [loadDay, selectedDate, userId],
   );
+
+  const handleQuickDeleteEntry = useCallback(
+    async (entry: NutritionEntryRecord) => {
+      if (!userId) return;
+      try {
+        void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(
+          () => undefined,
+        );
+        await deleteNutritionEntry(userId, entry.id);
+        setHistory((prev) =>
+          pushUndoRedoAction(prev, { kind: 'delete', entryId: entry.id }),
+        );
+        await loadDay(selectedDate);
+      } catch {
+        setErrorMessage('Eintrag konnte nicht gelöscht werden.');
+      }
+    },
+    [loadDay, selectedDate, userId],
+  );
+
+  const handleUndo = useCallback(async () => {
+    if (!userId || historyBusy) return;
+    const { action, state } = popUndo(history);
+    if (!action) return;
+    setHistoryBusy(true);
+    try {
+      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(
+        () => undefined,
+      );
+      if (action.kind === 'delete') {
+        await restoreNutritionEntry(userId, action.entryId);
+      } else {
+        await deleteNutritionEntry(userId, action.entryId);
+      }
+      setHistory(state);
+      await loadDay(selectedDate);
+    } catch {
+      setErrorMessage('Aktion konnte nicht rückgängig gemacht werden.');
+    } finally {
+      setHistoryBusy(false);
+    }
+  }, [history, historyBusy, loadDay, selectedDate, userId]);
+
+  const handleRedo = useCallback(async () => {
+    if (!userId || historyBusy) return;
+    const { action, state } = popRedo(history);
+    if (!action) return;
+    setHistoryBusy(true);
+    try {
+      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(
+        () => undefined,
+      );
+      if (action.kind === 'delete') {
+        await deleteNutritionEntry(userId, action.entryId);
+      } else {
+        await restoreNutritionEntry(userId, action.entryId);
+      }
+      setHistory(state);
+      await loadDay(selectedDate);
+    } catch {
+      setErrorMessage('Aktion konnte nicht wiederhergestellt werden.');
+    } finally {
+      setHistoryBusy(false);
+    }
+  }, [history, historyBusy, loadDay, selectedDate, userId]);
 
   const toggleStackExpanded = useCallback((stackKey: string) => {
     setExpandedStacks((prev) => ({
@@ -287,7 +402,11 @@ export default function NutritionScreen() {
     if (!userId || !editingEntry) return;
     setSavingEdit(true);
     try {
-      await deleteNutritionEntry(userId, editingEntry.id);
+      const deletedId = editingEntry.id;
+      await deleteNutritionEntry(userId, deletedId);
+      setHistory((prev) =>
+        pushUndoRedoAction(prev, { kind: 'delete', entryId: deletedId }),
+      );
       editSheetRef.current?.dismiss();
       await loadDay(selectedDate);
     } catch (err: unknown) {
@@ -538,9 +657,57 @@ export default function NutritionScreen() {
         </View>
 
         <View style={styles.logHeader}>
-          <Text style={[styles.sectionTitle, { color: tokens.ink }]}>
-            Tagesverlauf
-          </Text>
+          <View style={styles.logHeaderLeft}>
+            <Text style={[styles.sectionTitle, { color: tokens.ink }]}>
+              Tagesverlauf
+            </Text>
+            <View style={styles.historyBtns}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Rückgängig"
+                hitSlop={6}
+                disabled={history.past.length === 0 || historyBusy}
+                onPress={() => void handleUndo()}
+                style={({ pressed }) => [
+                  styles.historyBtn,
+                  {
+                    backgroundColor: tokens.card,
+                    borderColor: tokens.hairlineStrong,
+                    opacity:
+                      history.past.length === 0 || historyBusy
+                        ? 0.35
+                        : pressed
+                          ? 0.7
+                          : 1,
+                  },
+                ]}
+              >
+                <Undo2 size={15} strokeWidth={2} color={tokens.ink} />
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Wiederholen"
+                hitSlop={6}
+                disabled={history.future.length === 0 || historyBusy}
+                onPress={() => void handleRedo()}
+                style={({ pressed }) => [
+                  styles.historyBtn,
+                  {
+                    backgroundColor: tokens.card,
+                    borderColor: tokens.hairlineStrong,
+                    opacity:
+                      history.future.length === 0 || historyBusy
+                        ? 0.35
+                        : pressed
+                          ? 0.7
+                          : 1,
+                  },
+                ]}
+              >
+                <Redo2 size={15} strokeWidth={2} color={tokens.ink} />
+              </Pressable>
+            </View>
+          </View>
           <Text style={[styles.monoCaption, { color: tokens.inkMuted }]}>
             {entries.length} {entries.length === 1 ? 'Eintrag' : 'Einträge'}
           </Text>
@@ -575,11 +742,15 @@ export default function NutritionScreen() {
 
               return (
                 <View key={group.stackKey}>
-                  <SwipeToDuplicateRow
-                    accessibilityLabel={`${rep.itemName} duplizieren`}
+                  <SwipeableNutritionRow
+                    duplicateAccessibilityLabel={`${rep.itemName} duplizieren`}
+                    deleteAccessibilityLabel={`${rep.itemName} löschen`}
                     accentFill={tokens.accent.accentFill}
                     onAccentText={tokens.accent.onAccentText}
+                    deleteBg={tokens.semantic.error.subtleBg}
+                    deleteFg={tokens.semantic.error.fg}
                     onDuplicate={() => void handleDuplicateEntry(rep)}
+                    onDelete={() => void handleQuickDeleteEntry(rep)}
                   >
                     <Pressable
                       accessibilityRole="button"
@@ -743,7 +914,7 @@ export default function NutritionScreen() {
                         </View>
                       </View>
                     </Pressable>
-                  </SwipeToDuplicateRow>
+                  </SwipeableNutritionRow>
 
                   {isStack && !isExpanded ? (
                     <View
@@ -771,12 +942,16 @@ export default function NutritionScreen() {
                         const subFirst = subIdx === 0;
                         const subLast = subIdx === group.entries.length - 1;
                         return (
-                          <SwipeToDuplicateRow
+                          <SwipeableNutritionRow
                             key={subEntry.id}
-                            accessibilityLabel={`${subEntry.itemName} duplizieren`}
+                            duplicateAccessibilityLabel={`${subEntry.itemName} duplizieren`}
+                            deleteAccessibilityLabel={`${subEntry.itemName} löschen`}
                             accentFill={tokens.accent.accentFill}
                             onAccentText={tokens.accent.onAccentText}
+                            deleteBg={tokens.semantic.error.subtleBg}
+                            deleteFg={tokens.semantic.error.fg}
                             onDuplicate={() => void handleDuplicateEntry(subEntry)}
+                            onDelete={() => void handleQuickDeleteEntry(subEntry)}
                           >
                             <Pressable
                               accessibilityRole="button"
@@ -848,7 +1023,7 @@ export default function NutritionScreen() {
                                 </Text>
                               </View>
                             </Pressable>
-                          </SwipeToDuplicateRow>
+                          </SwipeableNutritionRow>
                         );
                       })}
                     </View>
@@ -1126,6 +1301,24 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
   },
+  logHeaderLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+  },
+  historyBtns: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  historyBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: radii.sm,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   sectionTitle: {
     ...typography.titleSm,
   },
@@ -1235,14 +1428,14 @@ const styles = StyleSheet.create({
     borderRightWidth: StyleSheet.hairlineWidth,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
-  swipeDuplicateAction: {
+  swipeAction: {
     width: 104,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 4,
     paddingHorizontal: spacing.xs,
   },
-  swipeDuplicateText: {
+  swipeActionText: {
     ...typography.caption,
   },
   miniTimelineWrap: {

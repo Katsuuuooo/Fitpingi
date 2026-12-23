@@ -23,7 +23,7 @@ import {
   type ActiveSessionDetail,
 } from '@/features/workouts/workoutRepo';
 import { isSessionPendingStart } from '@/storage/mmkv';
-import { MIN_TOUCH_TARGET, radii, SCREEN_MARGIN, spacing } from '@/theme/tokens';
+import { radii, SCREEN_MARGIN, spacing } from '@/theme/tokens';
 import { useTheme } from '@/theme/ThemeProvider';
 import { typography } from '@/theme/typography';
 
@@ -45,7 +45,11 @@ function formatElapsedDuration(totalSec: number): string {
  * - total workout duration and remaining sets
  * - tap to jump back to the active workout, long-press to finish it.
  */
-export function GlobalActiveWorkoutBar() {
+export function GlobalActiveWorkoutBar({
+  onVisibilityChange,
+}: {
+  onVisibilityChange?: (visible: boolean) => void;
+} = {}) {
   const { tokens } = useTheme();
   const { isAuthenticated, userId } = useAuth();
   const router = useRouter();
@@ -217,7 +221,14 @@ export function GlobalActiveWorkoutBar() {
     });
   }, [router, session, userId]);
 
-  if (isHiddenRoute || !session || isSessionPendingStart(session.id)) {
+  const isVisible =
+    !isHiddenRoute && session !== null && !isSessionPendingStart(session.id);
+
+  useEffect(() => {
+    onVisibilityChange?.(isVisible);
+  }, [isVisible, onVisibilityChange]);
+
+  if (!isVisible) {
     return null;
   }
 
@@ -237,137 +248,150 @@ export function GlobalActiveWorkoutBar() {
         styles.wrapper,
         {
           paddingTop: insets.top + spacing.xxs,
-          backgroundColor: tokens.card,
-          borderBottomColor: hasTimer
-            ? tokens.accent.accentBorder
-            : tokens.hairlineStrong,
+          backgroundColor: tokens.canvas,
         },
       ]}
     >
-      {hasTimer ? (
-        <View style={[styles.progressTrack, { backgroundColor: tokens.inset }]}>
-          <View
-            style={[
-              styles.progressFill,
-              {
-                width: `${progress * 100}%`,
-                backgroundColor: tokens.accent.accentFill,
-              },
-            ]}
-          />
-        </View>
-      ) : null}
-
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={`Aktives Training ${session.title} öffnen. Gedrückt halten zum Beenden.`}
-        delayLongPress={650}
-        onPress={() => router.push('/workout/active')}
-        onLongPress={handleLongPress}
-        style={({ pressed }) => [
-          styles.mainRow,
-          { opacity: pressed ? 0.8 : 1 },
+      <View
+        style={[
+          styles.card,
+          {
+            backgroundColor: tokens.card,
+            borderColor: hasTimer
+              ? tokens.accent.accentBorder
+              : tokens.hairlineStrong,
+          },
         ]}
       >
-        <View style={styles.leftCol}>
-          <View style={styles.titleLine}>
-            <Dumbbell
-              size={14}
-              strokeWidth={2}
-              color={tokens.accent.accentText}
-            />
-            <Text
-              style={[styles.title, { color: tokens.inkBlack }]}
-              numberOfLines={1}
-            >
-              {session.title}
-            </Text>
-          </View>
-          <Text style={[styles.meta, { color: tokens.inkSecondary }]}>
-            {formatElapsedDuration(elapsedSec)} · {remainingSets}{' '}
-            {remainingSets === 1 ? 'Satz offen' : 'Sätze offen'} · Halten zum
-            Beenden
-          </Text>
-        </View>
-
         {hasTimer ? (
-          <View style={styles.timerBadge}>
-            <Text
-              style={[styles.timerLabel, { color: tokens.accent.accentText }]}
-            >
-              {session.timerKind === 'side_switch' ? 'Wechsel' : 'Pause'}
-            </Text>
-            <Text
-              style={[styles.timerValue, { color: tokens.accent.accentText }]}
-            >
-              {formatRestDuration(remainingSec)}
-            </Text>
+          <View style={[styles.progressTrack, { backgroundColor: tokens.inset }]}>
+            <View
+              style={[
+                styles.progressFill,
+                {
+                  width: `${progress * 100}%`,
+                  backgroundColor: tokens.accent.accentFill,
+                },
+              ]}
+            />
           </View>
         ) : null}
-      </Pressable>
 
-      {hasTimer ? (
-        <View style={styles.controlsRow}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="15 Sekunden abziehen"
-            onPress={() => void handleAdjust(-15)}
-            style={({ pressed }) => [
-              styles.ctrlBtn,
-              {
-                backgroundColor: tokens.inset,
-                borderColor: tokens.hairlineStrong,
-                opacity: pressed ? 0.75 : 1,
-              },
-            ]}
-          >
-            <Text style={[styles.ctrlText, { color: tokens.ink }]}>−15s</Text>
-          </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="15 Sekunden hinzufügen"
-            onPress={() => void handleAdjust(15)}
-            style={({ pressed }) => [
-              styles.ctrlBtn,
-              {
-                backgroundColor: tokens.inset,
-                borderColor: tokens.hairlineStrong,
-                opacity: pressed ? 0.75 : 1,
-              },
-            ]}
-          >
-            <Text style={[styles.ctrlText, { color: tokens.ink }]}>+15s</Text>
-          </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Pause überspringen"
-            onPress={() => void handleSkip()}
-            style={({ pressed }) => [
-              styles.skipBtn,
-              {
-                backgroundColor: tokens.accent.accentFill,
-                borderColor: tokens.accent.accentBorder,
-                opacity: pressed ? 0.85 : 1,
-              },
-            ]}
-          >
-            <Text
-              style={[styles.skipText, { color: tokens.accent.onAccentText }]}
-            >
-              Weiter
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Aktives Training ${session.title} öffnen. Gedrückt halten zum Beenden.`}
+          delayLongPress={650}
+          onPress={() => router.push('/workout/active')}
+          onLongPress={handleLongPress}
+          style={({ pressed }) => [
+            styles.mainRow,
+            { opacity: pressed ? 0.8 : 1 },
+          ]}
+        >
+          <View style={styles.leftCol}>
+            <View style={styles.titleLine}>
+              <Dumbbell
+                size={14}
+                strokeWidth={2}
+                color={tokens.accent.accentText}
+              />
+              <Text
+                style={[styles.title, { color: tokens.inkBlack }]}
+                numberOfLines={1}
+              >
+                {session.title}
+              </Text>
+            </View>
+            <Text style={[styles.meta, { color: tokens.inkSecondary }]}>
+              {formatElapsedDuration(elapsedSec)} · {remainingSets}{' '}
+              {remainingSets === 1 ? 'Satz offen' : 'Sätze offen'} · Halten zum
+              Beenden
             </Text>
-          </Pressable>
-        </View>
-      ) : null}
+          </View>
+
+          {hasTimer ? (
+            <View style={styles.timerBadge}>
+              <Text
+                style={[styles.timerLabel, { color: tokens.accent.accentText }]}
+              >
+                {session.timerKind === 'side_switch' ? 'Wechsel' : 'Pause'}
+              </Text>
+              <Text
+                style={[styles.timerValue, { color: tokens.accent.accentText }]}
+              >
+                {formatRestDuration(remainingSec)}
+              </Text>
+            </View>
+          ) : null}
+        </Pressable>
+
+        {hasTimer ? (
+          <View style={styles.controlsRow}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="15 Sekunden abziehen"
+              onPress={() => void handleAdjust(-15)}
+              style={({ pressed }) => [
+                styles.ctrlBtn,
+                {
+                  backgroundColor: tokens.inset,
+                  borderColor: tokens.hairlineStrong,
+                  opacity: pressed ? 0.75 : 1,
+                },
+              ]}
+            >
+              <Text style={[styles.ctrlText, { color: tokens.ink }]}>−15s</Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="15 Sekunden hinzufügen"
+              onPress={() => void handleAdjust(15)}
+              style={({ pressed }) => [
+                styles.ctrlBtn,
+                {
+                  backgroundColor: tokens.inset,
+                  borderColor: tokens.hairlineStrong,
+                  opacity: pressed ? 0.75 : 1,
+                },
+              ]}
+            >
+              <Text style={[styles.ctrlText, { color: tokens.ink }]}>+15s</Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Pause überspringen"
+              onPress={() => void handleSkip()}
+              style={({ pressed }) => [
+                styles.skipBtn,
+                {
+                  backgroundColor: tokens.accent.accentFill,
+                  borderColor: tokens.accent.accentBorder,
+                  opacity: pressed ? 0.85 : 1,
+                },
+              ]}
+            >
+              <Text
+                style={[styles.skipText, { color: tokens.accent.onAccentText }]}
+              >
+                Weiter
+              </Text>
+            </Pressable>
+          </View>
+        ) : null}
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   wrapper: {
-    borderBottomWidth: 1,
-    paddingBottom: spacing.xs,
-    gap: spacing.xxs,
+    paddingHorizontal: SCREEN_MARGIN,
+    paddingBottom: 2,
+  },
+  card: {
+    borderRadius: radii.xl,
+    borderWidth: 1,
+    overflow: 'hidden',
   },
   progressTrack: {
     height: 3,
@@ -382,13 +406,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: spacing.sm,
-    paddingHorizontal: SCREEN_MARGIN,
-    minHeight: MIN_TOUCH_TARGET,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 6,
+    minHeight: 40,
   },
   leftCol: {
     flex: 1,
     minWidth: 0,
-    gap: 2,
+    gap: 1,
   },
   titleLine: {
     flexDirection: 'row',
@@ -411,19 +436,20 @@ const styles = StyleSheet.create({
   },
   timerValue: {
     ...typography.monoData,
-    fontSize: 18,
-    lineHeight: 22,
+    fontSize: 17,
+    lineHeight: 20,
   },
   controlsRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    paddingHorizontal: SCREEN_MARGIN,
+    paddingHorizontal: spacing.sm,
+    paddingBottom: 6,
   },
   ctrlBtn: {
     flex: 1,
-    minHeight: 36,
-    borderRadius: radii.sm,
+    minHeight: 32,
+    borderRadius: radii.md,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
@@ -433,8 +459,8 @@ const styles = StyleSheet.create({
   },
   skipBtn: {
     flex: 1.2,
-    minHeight: 36,
-    borderRadius: radii.sm,
+    minHeight: 32,
+    borderRadius: radii.md,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',

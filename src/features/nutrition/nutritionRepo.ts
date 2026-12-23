@@ -1086,3 +1086,55 @@ export async function deleteNutritionEntry(
   triggerBackgroundSync(userId);
   refreshNutritionWidgetInBackground(userId);
 }
+
+export async function restoreNutritionEntry(
+  userId: string,
+  entryId: string,
+  nowMs: number = Date.now(),
+): Promise<void> {
+  const rows = await db
+    .select()
+    .from(nutritionEntries)
+    .where(
+      and(
+        eq(nutritionEntries.id, entryId),
+        eq(nutritionEntries.userId, userId),
+      ),
+    )
+    .limit(1);
+
+  const existing = rows[0];
+  if (!existing || existing.deletedAt === null) {
+    return;
+  }
+
+  const updatedAt = nextMonotonicUpdatedAt(existing.updatedAt, nowMs);
+
+  await runInTransaction(async () => {
+    await db
+      .update(nutritionEntries)
+      .set({ deletedAt: null, updatedAt })
+      .where(
+        and(
+          eq(nutritionEntries.id, entryId),
+          eq(nutritionEntries.userId, userId),
+        ),
+      );
+
+    await enqueueOutboxItem(db, {
+      userId,
+      tableName: 'nutrition_entries',
+      recordId: entryId,
+      operation: 'upsert',
+      structural: true,
+      nowMs: updatedAt,
+      row: nutritionEntryToRow(existing, {
+        deleted_at: null,
+        updated_at: updatedAt,
+      }),
+    });
+  });
+
+  triggerBackgroundSync(userId);
+  refreshNutritionWidgetInBackground(userId);
+}

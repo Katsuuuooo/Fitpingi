@@ -16,6 +16,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import {
   ActionButton,
@@ -96,6 +97,7 @@ export default function TemplateEditorScreen() {
   const { tokens } = useTheme();
   const { userId } = useAuth();
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const { templateId } = useLocalSearchParams<{ templateId: string }>();
 
   const detailSheetRef = useRef<BottomSheetModal>(null);
@@ -290,11 +292,15 @@ export default function TemplateEditorScreen() {
   }
 
   return (
-    <ScrollView
-      style={{ backgroundColor: tokens.canvas }}
-      contentContainerStyle={styles.content}
-      keyboardShouldPersistTaps="handled"
-    >
+    <View style={[styles.screen, { backgroundColor: tokens.canvas }]}>
+      <ScrollView
+        style={{ backgroundColor: tokens.canvas }}
+        contentContainerStyle={[
+          styles.content,
+          { paddingBottom: Math.max(insets.bottom, spacing.sm) + 72 },
+        ]}
+        keyboardShouldPersistTaps="handled"
+      >
       <HairlineCard>
         <View style={styles.headerBlock}>
           <Text style={[styles.caption, { color: tokens.inkMuted }]}>
@@ -605,12 +611,6 @@ export default function TemplateEditorScreen() {
         );
       })}
 
-      <ActionButton
-        variant="secondary"
-        label="+ Übung hinzufügen"
-        onPress={handleAddExercise}
-      />
-
       <Pressable
         accessibilityRole="button"
         onPress={handleDeleteTemplate}
@@ -631,15 +631,68 @@ export default function TemplateEditorScreen() {
         </Text>
       </Pressable>
 
-      <ExerciseDetailSheet
-        ref={detailSheetRef}
-        exercise={detailExercise}
-      />
-    </ScrollView>
+        <ExerciseDetailSheet
+          ref={detailSheetRef}
+          exercise={detailExercise}
+        />
+      </ScrollView>
+
+      <View
+        style={[
+          styles.pinnedFooter,
+          {
+            backgroundColor: tokens.canvas,
+            borderTopColor: tokens.hairline,
+            paddingBottom: Math.max(insets.bottom, spacing.xs),
+          },
+        ]}
+      >
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Übung hinzufügen"
+          onPress={handleAddExercise}
+          style={({ pressed }) => [
+            styles.pinnedAddBtn,
+            {
+              backgroundColor: tokens.card,
+              borderColor: tokens.hairlineStrong,
+              opacity: pressed ? 0.8 : 1,
+            },
+          ]}
+        >
+          <Plus size={16} strokeWidth={2} color={tokens.ink} />
+          <Text style={[styles.pinnedAddText, { color: tokens.ink }]}>
+            Übung hinzufügen
+          </Text>
+        </Pressable>
+      </View>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  screen: {
+    flex: 1,
+  },
+  pinnedFooter: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: SCREEN_MARGIN,
+    paddingTop: spacing.xs,
+    alignItems: 'center',
+  },
+  pinnedAddBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    minHeight: 38,
+    paddingHorizontal: spacing.md,
+    borderRadius: radii.full,
+    borderWidth: 1,
+  },
+  pinnedAddText: {
+    ...typography.label,
+  },
   centered: {
     flex: 1,
     alignItems: 'center',

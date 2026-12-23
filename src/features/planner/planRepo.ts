@@ -934,3 +934,78 @@ export async function createOneOffSwapOverride(
   reschedulePreworkoutInBackground(userId);
   return overrideId;
 }
+
+/**
+ * Shifts the active cycle starting at `logicalToday` by `shiftDays`
+ * (negative = pull forward, positive = push back).
+ */
+export async function shiftCycleByDays(
+  userId: string,
+  logicalToday: string,
+  shiftDays: number,
+  nowMs: number = Date.now(),
+): Promise<string> {
+  if (!Number.isInteger(shiftDays) || shiftDays === 0) {
+    throw new Error('Bitte eine Verschiebung ungleich 0 Tagen angeben.');
+  }
+  const active = await getActivePlanContext(userId, logicalToday);
+  const rev = active?.currentRevision ?? null;
+  if (!active || !rev) {
+    throw new Error('Kein aktiver Trainingsplan für heute gefunden.');
+  }
+
+  const overrideId = generateId();
+  const shiftBatchId = generateId();
+  const overrideType = shiftDays < 0 ? 'pull_forward' : 'manual_shift';
+
+  await runInTransaction(async () => {
+    await db.insert(planOverrides).values({
+      id: overrideId,
+      userId,
+      trainingPlanId: active.plan.id,
+      revisionId: rev.id,
+      logicalDate: logicalToday,
+      overrideType,
+      originDate: logicalToday,
+      shiftDays,
+      swappedWithDate: null,
+      targetSlotIndex: null,
+      targetTemplateId: null,
+      shiftBatchId,
+      revertedAt: null,
+      createdAt: nowMs,
+      updatedAt: nowMs,
+      deletedAt: null,
+    });
+    await enqueueOutboxItem(db, {
+      userId,
+      tableName: 'plan_overrides',
+      recordId: overrideId,
+      operation: 'upsert',
+      structural: true,
+      nowMs,
+      row: {
+        id: overrideId,
+        user_id: userId,
+        training_plan_id: active.plan.id,
+        revision_id: rev.id,
+        logical_date: logicalToday,
+        override_type: overrideType,
+        origin_date: logicalToday,
+        shift_days: shiftDays,
+        swapped_with_date: null,
+        target_slot_index: null,
+        target_template_id: null,
+        shift_batch_id: shiftBatchId,
+        reverted_at: null,
+        created_at: nowMs,
+        updated_at: nowMs,
+        deleted_at: null,
+      },
+    });
+  });
+
+  triggerBackgroundSync(userId);
+  reschedulePreworkoutInBackground(userId);
+  return overrideId;
+}
