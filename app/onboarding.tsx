@@ -99,10 +99,10 @@ export default function OnboardingScreen() {
 
   const [step, setStep] = useState<1 | 2 | 3>(1);
 
-  // Step 1: body metrics
-  const [birthYearText, setBirthYearText] = useState('');
-  const [heightText, setHeightText] = useState('');
-  const [weightText, setWeightText] = useState('');
+  // Step 1: body metrics (initialized to match RulerPicker defaults)
+  const [birthYearText, setBirthYearText] = useState('1995');
+  const [heightText, setHeightText] = useState('175');
+  const [weightText, setWeightText] = useState('75,0');
   const [mifflinVariant, setMifflinVariant] =
     useState<MifflinVariant>('unspecified');
   const [activityLevel, setActivityLevel] = useState<ActivityLevel>('moderate');
@@ -411,7 +411,7 @@ export default function OnboardingScreen() {
                     step={0.5}
                     unit="kg"
                     majorTickEvery={10}
-                    formatValue={(v) => v.toFixed(1).replace('.', ',')}
+                    formatValue={(v) => `${v.toFixed(1).replace('.', ',')} kg`}
                     compact
                     onChange={(val) =>
                       setWeightText(val.toFixed(1).replace('.', ','))

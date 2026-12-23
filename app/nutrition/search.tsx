@@ -517,9 +517,15 @@ export default function NutritionSearchScreen() {
                     ? 'ml'
                     : 'g'
               }
-              formatValue={(v) =>
-                formatDecimalDe(v, logMode === 'serving' ? 1 : 0)
-              }
+              formatValue={(v) => {
+                const unitLabel =
+                  logMode === 'serving'
+                    ? selectedFood?.servingName || 'Portion'
+                    : selectedFood?.unitBase === '100ml'
+                      ? 'ml'
+                      : 'g';
+                return `${formatDecimalDe(v, logMode === 'serving' ? 1 : 0)} ${unitLabel}`;
+              }}
               compact
               onChange={(val) =>
                 setAmountText(

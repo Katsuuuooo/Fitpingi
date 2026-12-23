@@ -146,6 +146,10 @@ export default function RemindersScreen() {
   const handleTogglePreworkout = useCallback(
     async (mode: 'off' | 'on') => {
       if (!userId) return;
+      if (leadSaveTimerRef.current) {
+        clearTimeout(leadSaveTimerRef.current);
+        leadSaveTimerRef.current = null;
+      }
       const nextConfig: PreworkoutReminderConfig = {
         ...preworkoutConfig,
         enabled: mode === 'on',

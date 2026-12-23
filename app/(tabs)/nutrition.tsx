@@ -652,9 +652,13 @@ export default function NutritionScreen() {
                     ? 'Portion'
                     : editingEntry.amountUnit
                 }
-                formatValue={(v) =>
-                  formatDecimalDe(v, editingEntry.amountUnit === 'serving' ? 1 : 0)
-                }
+                formatValue={(v) => {
+                  const unitLabel =
+                    editingEntry.amountUnit === 'serving'
+                      ? 'Portion'
+                      : editingEntry.amountUnit;
+                  return `${formatDecimalDe(v, editingEntry.amountUnit === 'serving' ? 1 : 0)} ${unitLabel}`;
+                }}
                 compact
                 onChange={(val) =>
                   setEditAmountText(

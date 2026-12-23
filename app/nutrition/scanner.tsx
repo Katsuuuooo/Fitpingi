@@ -556,9 +556,15 @@ export default function BarcodeScannerScreen() {
                     ? 'ml'
                     : 'g'
               }
-              formatValue={(v) =>
-                formatDecimalDe(v, logMode === 'serving' ? 1 : 0)
-              }
+              formatValue={(v) => {
+                const unitLabel =
+                  logMode === 'serving'
+                    ? foundFood?.servingName || 'Portion'
+                    : foundFood?.unitBase === '100ml'
+                      ? 'ml'
+                      : 'g';
+                return `${formatDecimalDe(v, logMode === 'serving' ? 1 : 0)} ${unitLabel}`;
+              }}
               compact
               onChange={(val) =>
                 setLogAmount(

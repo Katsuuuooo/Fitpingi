@@ -997,7 +997,7 @@ export default function ProfileGoalsScreen() {
               step={0.5}
               unit="kg"
               majorTickEvery={10}
-              formatValue={(v) => v.toFixed(1).replace('.', ',')}
+              formatValue={(v) => `${v.toFixed(1).replace('.', ',')} kg`}
               compact
               onChange={(val) =>
                 handleWeightChange(val.toFixed(1).replace('.', ','))
@@ -1186,7 +1186,9 @@ export default function ProfileGoalsScreen() {
               step={50}
               unit="kcal"
               majorTickEvery={5}
-              formatValue={(v) => (v > 0 ? `+${Math.round(v)}` : `${Math.round(v)}`)}
+              formatValue={(v) =>
+                `${v > 0 ? '+' : ''}${Math.round(v)} kcal`
+              }
               compact
               onChange={(val) => handleOffsetChange(String(Math.round(val)))}
             />
