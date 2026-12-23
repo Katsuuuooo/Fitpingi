@@ -213,6 +213,10 @@ export default function ActiveWorkoutScreen() {
     null,
   );
   const setRestTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingOptionsActionRef = useRef<(() => void) | null>(null);
+  const optionsActionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null,
+  );
 
   useEffect(() => {
     return () => {
@@ -227,6 +231,9 @@ export default function ActiveWorkoutScreen() {
       }
       if (setRestTimeoutRef.current !== null) {
         clearTimeout(setRestTimeoutRef.current);
+      }
+      if (optionsActionTimerRef.current !== null) {
+        clearTimeout(optionsActionTimerRef.current);
       }
     };
   }, []);
@@ -613,7 +620,6 @@ export default function ActiveWorkoutScreen() {
   }, []);
 
   const openNoteEditor = useCallback((ex: ActiveExerciseDetail) => {
-    optionsSheetRef.current?.dismiss();
     setNoteTarget({
       exerciseName: ex.exerciseNameSnapshot,
       exerciseSource: ex.exerciseSource,
@@ -624,6 +630,26 @@ export default function ActiveWorkoutScreen() {
     setNoteDraftText(ex.exerciseNote?.note.text ?? '');
     setNoteDraftScope(ex.exerciseNote?.note.scope ?? 'persistent');
     noteSheetRef.current?.present();
+  }, []);
+
+  const dismissOptionsThen = useCallback((action: () => void) => {
+    pendingOptionsActionRef.current = action;
+    optionsSheetRef.current?.dismiss();
+  }, []);
+
+  const handleOptionsDismiss = useCallback(() => {
+    const action = pendingOptionsActionRef.current;
+    pendingOptionsActionRef.current = null;
+    if (!action) return;
+    if (optionsActionTimerRef.current !== null) {
+      clearTimeout(optionsActionTimerRef.current);
+    }
+    // Wait briefly after Modal unmount so iOS UIKit completes dismissal
+    // before presenting a follow-up Modal-backed BottomSheetShell.
+    optionsActionTimerRef.current = setTimeout(() => {
+      optionsActionTimerRef.current = null;
+      action();
+    }, 60);
   }, []);
 
   const handleSaveNote = useCallback(async () => {
@@ -1644,12 +1670,13 @@ export default function ActiveWorkoutScreen() {
       <BottomSheetShell
         ref={optionsSheetRef}
         title={sheetEx?.exerciseNameSnapshot ?? 'Übungsoptionen'}
+        onDismiss={handleOptionsDismiss}
       >
         {sheetEx ? (
           <View style={styles.sheetBody}>
             <Pressable
               accessibilityRole="button"
-              onPress={() => openNoteEditor(sheetEx)}
+              onPress={() => dismissOptionsThen(() => openNoteEditor(sheetEx))}
               style={({ pressed }) => [
                 styles.sheetActionRow,
                 {
@@ -1753,10 +1780,11 @@ export default function ActiveWorkoutScreen() {
 
             <Pressable
               accessibilityRole="button"
-              onPress={() => {
-                optionsSheetRef.current?.dismiss();
-                void openExerciseDetail(sheetEx);
-              }}
+              onPress={() =>
+                dismissOptionsThen(() => {
+                  void openExerciseDetail(sheetEx);
+                })
+              }
               style={[
                 styles.sheetActionRow,
                 {
