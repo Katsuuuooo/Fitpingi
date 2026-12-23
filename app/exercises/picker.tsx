@@ -1,5 +1,5 @@
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
-import { Info, Plus, Search, X } from 'lucide-react-native';
+import { ChevronDown, ChevronUp, Info, Plus, Search, X } from 'lucide-react-native';
 import React, { useCallback, useRef, useState } from 'react';
 import {
   FlatList,
@@ -14,7 +14,9 @@ import {
 import {
   ActionButton,
   ExerciseDetailSheet,
+  ExerciseThumbnail,
   MuscleChip,
+  MuscleHeatmap,
   type BottomSheetModalHandle as BottomSheetModal,
 } from '@/components/ui';
 import {
@@ -44,8 +46,13 @@ export default function ExercisePickerScreen() {
   const infoSheetRef = useRef<BottomSheetModal>(null);
   const [query, setQuery] = useState('');
   const [muscleFilter, setMuscleFilter] = useState<MuscleGroup15 | null>(null);
+  const [showMuscleMap, setShowMuscleMap] = useState(false);
   const [results, setResults] = useState<ExerciseListItem[]>([]);
   const [detailItem, setDetailItem] = useState<ExerciseDetails | null>(null);
+
+  const handleToggleMuscle = useCallback((m: MuscleGroup15 | null) => {
+    setMuscleFilter((prev) => (m === null || prev === m ? null : m));
+  }, []);
 
   const loadResults = useCallback(async () => {
     if (!userId) return;
@@ -151,30 +158,92 @@ export default function ExercisePickerScreen() {
               key={m}
               label={MUSCLE_LABELS_DE[m]}
               selected={muscleFilter === m}
-              onPress={() =>
-                setMuscleFilter((prev) => (prev === m ? null : m))
-              }
+              onPress={() => handleToggleMuscle(m)}
             />
           ))}
         </ScrollView>
 
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => router.push('/exercises/create')}
-          style={({ pressed }) => [
-            styles.createBtn,
-            {
-              backgroundColor: tokens.card,
-              borderColor: tokens.hairlineStrong,
-              opacity: pressed ? 0.8 : 1,
-            },
-          ]}
-        >
-          <Plus size={16} strokeWidth={2} color={tokens.accent.accentText} />
-          <Text style={[styles.createBtnText, { color: tokens.accent.accentText }]}>
-            Eigene Übung anlegen
-          </Text>
-        </Pressable>
+        <View style={styles.actionRow}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Muskelkarte ein- oder ausblenden"
+            accessibilityState={{ expanded: showMuscleMap }}
+            onPress={() => setShowMuscleMap((prev) => !prev)}
+            style={({ pressed }) => [
+              styles.mapToggleBtn,
+              {
+                backgroundColor: showMuscleMap
+                  ? tokens.accent.accentSubtleBg
+                  : tokens.card,
+                borderColor: showMuscleMap
+                  ? tokens.accent.accentBorder
+                  : tokens.hairlineStrong,
+                opacity: pressed ? 0.8 : 1,
+              },
+            ]}
+          >
+            <Text
+              style={[
+                styles.mapToggleText,
+                {
+                  color: showMuscleMap
+                    ? tokens.accent.accentText
+                    : tokens.ink,
+                },
+              ]}
+            >
+              {muscleFilter
+                ? `Muskelkarte: ${MUSCLE_LABELS_DE[muscleFilter]}`
+                : 'Muskelkarte'}
+            </Text>
+            {showMuscleMap ? (
+              <ChevronUp
+                size={15}
+                strokeWidth={2}
+                color={tokens.accent.accentText}
+              />
+            ) : (
+              <ChevronDown
+                size={15}
+                strokeWidth={2}
+                color={tokens.inkSecondary}
+              />
+            )}
+          </Pressable>
+
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => router.push('/exercises/create')}
+            style={({ pressed }) => [
+              styles.createBtn,
+              {
+                backgroundColor: tokens.card,
+                borderColor: tokens.hairlineStrong,
+                opacity: pressed ? 0.8 : 1,
+              },
+            ]}
+          >
+            <Plus size={16} strokeWidth={2} color={tokens.accent.accentText} />
+            <Text
+              style={[styles.createBtnText, { color: tokens.accent.accentText }]}
+            >
+              Eigene Übung
+            </Text>
+          </Pressable>
+        </View>
+
+        {showMuscleMap ? (
+          <View style={styles.heatmapPanel}>
+            <MuscleHeatmap
+              compact
+              interactive
+              size="md"
+              showSideLabels
+              selectedMuscle={muscleFilter}
+              onSelectMuscle={handleToggleMuscle}
+            />
+          </View>
+        ) : null}
       </View>
 
       {/* Unboxed hairline-separated result list */}
@@ -182,6 +251,10 @@ export default function ExercisePickerScreen() {
         data={results}
         keyExtractor={(item) => item.key}
         keyboardShouldPersistTaps="handled"
+        initialNumToRender={14}
+        maxToRenderPerBatch={10}
+        windowSize={7}
+        removeClippedSubviews
         contentContainerStyle={styles.listContent}
         ListEmptyComponent={
           <Text style={[styles.emptyText, { color: tokens.inkMuted }]}>
@@ -209,44 +282,53 @@ export default function ExercisePickerScreen() {
                 { opacity: pressed ? 0.75 : 1 },
               ]}
             >
-              <View style={styles.itemTitleRow}>
-                <Text
-                  style={[styles.itemName, { color: tokens.ink }]}
-                  numberOfLines={1}
-                >
-                  {item.nameDe}
-                </Text>
-                {item.source === 'custom' ? (
-                  <View
-                    style={[
-                      styles.customTag,
-                      {
-                        backgroundColor: tokens.accent.accentSubtleBg,
-                        borderColor: tokens.accent.accentBorder,
-                      },
-                    ]}
+              <ExerciseThumbnail
+                catalogExerciseId={
+                  item.source === 'catalog' ? item.id : null
+                }
+                fallbackGifUrl={item.gifUrl}
+                size={44}
+              />
+              <View style={styles.itemTextCol}>
+                <View style={styles.itemTitleRow}>
+                  <Text
+                    style={[styles.itemName, { color: tokens.ink }]}
+                    numberOfLines={1}
                   >
-                    <Text
+                    {item.nameDe}
+                  </Text>
+                  {item.source === 'custom' ? (
+                    <View
                       style={[
-                        styles.customTagText,
-                        { color: tokens.accent.accentText },
+                        styles.customTag,
+                        {
+                          backgroundColor: tokens.accent.accentSubtleBg,
+                          borderColor: tokens.accent.accentBorder,
+                        },
                       ]}
                     >
-                      Eigen
-                    </Text>
-                  </View>
-                ) : null}
+                      <Text
+                        style={[
+                          styles.customTagText,
+                          { color: tokens.accent.accentText },
+                        ]}
+                      >
+                        Eigen
+                      </Text>
+                    </View>
+                  ) : null}
+                </View>
+                <Text
+                  style={[styles.itemMeta, { color: tokens.inkMuted }]}
+                  numberOfLines={1}
+                >
+                  {item.primaryMuscles
+                    .map((m) => MUSCLE_LABELS_DE[m])
+                    .join(' · ') || 'Allgemein'}{' '}
+                  · {item.equipment}
+                  {item.nameEn ? ` · ${item.nameEn}` : ''}
+                </Text>
               </View>
-              <Text
-                style={[styles.itemMeta, { color: tokens.inkMuted }]}
-                numberOfLines={1}
-              >
-                {item.primaryMuscles
-                  .map((m) => MUSCLE_LABELS_DE[m])
-                  .join(' · ') || 'Allgemein'}{' '}
-                · {item.equipment}
-                {item.nameEn ? ` · ${item.nameEn}` : ''}
-              </Text>
             </Pressable>
 
             <Pressable
@@ -339,8 +421,32 @@ const styles = StyleSheet.create({
     gap: 6,
     paddingVertical: 2,
   },
+  actionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+  },
+  mapToggleBtn: {
+    flex: 1,
+    minHeight: MIN_TOUCH_TARGET,
+    borderRadius: radii.sm,
+    borderWidth: 1,
+    paddingHorizontal: spacing.sm,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  mapToggleText: {
+    ...typography.label,
+    flexShrink: 1,
+  },
+  heatmapPanel: {
+    paddingTop: spacing.xs,
+  },
   createBtn: {
     minHeight: MIN_TOUCH_TARGET,
+    paddingHorizontal: spacing.sm,
     borderRadius: radii.sm,
     borderWidth: 1,
     flexDirection: 'row',
@@ -356,7 +462,7 @@ const styles = StyleSheet.create({
     paddingBottom: spacing.xl,
   },
   itemRow: {
-    minHeight: 60,
+    minHeight: 64,
     flexDirection: 'row',
     alignItems: 'center',
     borderBottomWidth: StyleSheet.hairlineWidth,
@@ -364,7 +470,13 @@ const styles = StyleSheet.create({
   },
   itemMain: {
     flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
     paddingVertical: spacing.xs,
+    gap: spacing.sm,
+  },
+  itemTextCol: {
+    flex: 1,
     gap: 2,
     justifyContent: 'center',
   },

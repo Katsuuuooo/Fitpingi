@@ -38,9 +38,15 @@ describe('exerciseCatalog & ExerciseDB v1 seed', () => {
       }
     }
 
-    for (const tr of snap.translationsDe) {
-      expect(exIds.has(tr.exerciseId)).toBe(true);
-      expect(tr.nameDe.trim().length).toBeGreaterThan(0);
+    const trById = new Map(snap.translationsDe.map((t) => [t.exerciseId, t]));
+    for (const ex of snap.exercises) {
+      const tr = trById.get(ex.id);
+      expect(tr).toBeDefined();
+      expect(tr!.nameDe.trim().length).toBeGreaterThan(0);
+      expect(tr!.instructionsDe.length).toBe(ex.instructionsEn.length);
+      for (const step of tr!.instructionsDe) {
+        expect(step.trim().length).toBeGreaterThan(0);
+      }
     }
   });
 
@@ -68,6 +74,21 @@ describe('exerciseCatalog & ExerciseDB v1 seed', () => {
     // Second run must skip idempotently.
     const second = await seedExercisesIntoSqlite(executor);
     expect(second.skipped).toBe(true);
+
+    // Simulate an older local DB install where instructions_de_json was empty '[]'.
+    sqlite.exec(`UPDATE exercise_translations_de SET instructions_de_json = '[]'`);
+    const upgraded = await seedExercisesIntoSqlite(executor);
+    expect(upgraded.skipped).toBe(false);
+    const nonEmptyCount = sqlite
+      .prepare(
+        `SELECT COUNT(*) AS cnt FROM exercise_translations_de WHERE instructions_de_json IS NOT NULL AND instructions_de_json != '[]'`,
+      )
+      .get() as { cnt: number };
+    expect(Number(nonEmptyCount.cnt)).toBe(1500);
+
+    // Subsequent run must skip again.
+    const third = await seedExercisesIntoSqlite(executor);
+    expect(third.skipped).toBe(true);
 
     const ftsCount = sqlite
       .prepare("SELECT COUNT(*) AS cnt FROM exercises_fts WHERE source = 'catalog'")

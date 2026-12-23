@@ -18,6 +18,7 @@ import {
   SegmentedSwitch,
   StatusBanner,
 } from '@/components/ui';
+import { LoadModeSelector } from '@/components/ui/LoadModeSelector';
 import type { CouplingMode, LoadMode, SideMode } from '@/db/schema';
 import {
   MUSCLE_GROUPS_15,
@@ -29,13 +30,6 @@ import { createCustomExercise } from '@/features/workouts/exerciseRepo';
 import { MIN_TOUCH_TARGET, radii, SCREEN_MARGIN, spacing } from '@/theme/tokens';
 import { useTheme } from '@/theme/ThemeProvider';
 import { typography } from '@/theme/typography';
-
-const LOAD_OPTIONS: { value: LoadMode; label: string }[] = [
-  { value: 'external_weight', label: 'Zusatzgewicht' },
-  { value: 'weighted_bodyweight', label: '+Gewicht' },
-  { value: 'bodyweight', label: 'Körpergewicht' },
-  { value: 'assisted_bodyweight', label: 'Entlastung' },
-];
 
 const SIDE_OPTIONS: { value: SideMode; label: string }[] = [
   { value: 'bilateral', label: 'Beidseitig' },
@@ -224,11 +218,8 @@ export default function CreateExerciseScreen() {
 
         <HairlineCard>
           <View style={styles.fieldGroup}>
-            <Text style={[styles.label, { color: tokens.ink }]}>
-              Standard-Lastmodus
-            </Text>
-            <SegmentedSwitch
-              options={LOAD_OPTIONS}
+            <LoadModeSelector
+              label="Standard-Lastmodus"
               value={loadMode}
               onChange={setLoadMode}
             />

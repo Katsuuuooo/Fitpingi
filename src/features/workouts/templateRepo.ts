@@ -26,6 +26,8 @@ export interface TemplateSummaryItem {
   description: string | null;
   exerciseCount: number;
   muscleTags: MuscleGroup15[];
+  primaryMuscles: MuscleGroup15[];
+  secondaryMuscles: MuscleGroup15[];
   updatedAt: number;
 }
 
@@ -49,6 +51,7 @@ export interface TemplateExerciseDetail {
   customExerciseId: string | null;
   exerciseName: string;
   primaryMuscles: MuscleGroup15[];
+  secondaryMuscles: MuscleGroup15[];
   gifUrl: string | null;
   sortOrder: number;
   defaultLoadMode: LoadMode;
@@ -66,6 +69,8 @@ export interface TemplateWithDetails {
   description: string | null;
   isArchived: boolean;
   updatedAt: number;
+  primaryMuscles: MuscleGroup15[];
+  secondaryMuscles: MuscleGroup15[];
   exercises: TemplateExerciseDetail[];
 }
 
@@ -195,64 +200,94 @@ export async function listTemplates(
     .filter((r) => r.customExerciseId !== null)
     .map((r) => r.customExerciseId as string);
 
-  const catMuscles = new Map<string, MuscleGroup15[]>();
+  const catMuscles = new Map<
+    string,
+    { primary: MuscleGroup15[]; secondary: MuscleGroup15[] }
+  >();
   if (catalogIds.length > 0) {
     const rows = await db
       .select({
         id: exerciseCatalog.id,
         primaryMusclesJson: exerciseCatalog.primaryMusclesJson,
+        secondaryMusclesJson: exerciseCatalog.secondaryMusclesJson,
       })
       .from(exerciseCatalog)
       .where(inArray(exerciseCatalog.id, Array.from(new Set(catalogIds))));
     for (const r of rows) {
-      catMuscles.set(r.id, parseMuscles(r.primaryMusclesJson));
+      catMuscles.set(r.id, {
+        primary: parseMuscles(r.primaryMusclesJson),
+        secondary: parseMuscles(r.secondaryMusclesJson),
+      });
     }
   }
 
-  const custMuscles = new Map<string, MuscleGroup15[]>();
+  const custMuscles = new Map<
+    string,
+    { primary: MuscleGroup15[]; secondary: MuscleGroup15[] }
+  >();
   if (customIds.length > 0) {
     const rows = await db
       .select({
         id: customExercises.id,
         primaryMusclesJson: customExercises.primaryMusclesJson,
+        secondaryMusclesJson: customExercises.secondaryMusclesJson,
       })
       .from(customExercises)
       .where(inArray(customExercises.id, Array.from(new Set(customIds))));
     for (const r of rows) {
-      custMuscles.set(r.id, parseMuscles(r.primaryMusclesJson));
+      custMuscles.set(r.id, {
+        primary: parseMuscles(r.primaryMusclesJson),
+        secondary: parseMuscles(r.secondaryMusclesJson),
+      });
     }
   }
 
   const byTemplate = new Map<
     string,
-    { count: number; muscles: Set<MuscleGroup15> }
+    {
+      count: number;
+      primary: Set<MuscleGroup15>;
+      secondary: Set<MuscleGroup15>;
+    }
   >();
   for (const r of teRows) {
     const entry = byTemplate.get(r.templateId) ?? {
       count: 0,
-      muscles: new Set<MuscleGroup15>(),
+      primary: new Set<MuscleGroup15>(),
+      secondary: new Set<MuscleGroup15>(),
     };
     entry.count += 1;
     const ms =
       r.exerciseSource === 'catalog' && r.catalogExerciseId
-        ? catMuscles.get(r.catalogExerciseId) ?? []
+        ? catMuscles.get(r.catalogExerciseId)
         : r.customExerciseId
-          ? custMuscles.get(r.customExerciseId) ?? []
-          : [];
-    for (const m of ms) {
-      entry.muscles.add(m);
+          ? custMuscles.get(r.customExerciseId)
+          : undefined;
+    if (ms) {
+      for (const m of ms.primary) {
+        entry.primary.add(m);
+      }
+      for (const m of ms.secondary) {
+        entry.secondary.add(m);
+      }
     }
     byTemplate.set(r.templateId, entry);
   }
 
   return templates.map((t) => {
     const info = byTemplate.get(t.id);
+    const primaryMuscles = info ? Array.from(info.primary) : [];
+    const secondaryMuscles = info
+      ? Array.from(info.secondary).filter((m) => !info.primary.has(m))
+      : [];
     return {
       id: t.id,
       name: t.name,
       description: t.description ?? null,
       exerciseCount: info?.count ?? 0,
-      muscleTags: info ? Array.from(info.muscles).slice(0, 4) : [],
+      muscleTags: primaryMuscles.slice(0, 4),
+      primaryMuscles,
+      secondaryMuscles,
       updatedAt: t.updatedAt,
     };
   });
@@ -315,7 +350,12 @@ export async function getTemplateWithDetails(
 
   const catInfo = new Map<
     string,
-    { nameDe: string; muscles: MuscleGroup15[]; gifUrl: string | null }
+    {
+      nameDe: string;
+      primaryMuscles: MuscleGroup15[];
+      secondaryMuscles: MuscleGroup15[];
+      gifUrl: string | null;
+    }
   >();
   if (catalogIds.length > 0) {
     const joined = await db
@@ -323,6 +363,7 @@ export async function getTemplateWithDetails(
         id: exerciseCatalog.id,
         nameDe: exerciseTranslationsDe.nameDe,
         primaryMusclesJson: exerciseCatalog.primaryMusclesJson,
+        secondaryMusclesJson: exerciseCatalog.secondaryMusclesJson,
         gifUrl: exerciseCatalog.gifUrl,
       })
       .from(exerciseCatalog)
@@ -334,7 +375,8 @@ export async function getTemplateWithDetails(
     for (const r of joined) {
       catInfo.set(r.id, {
         nameDe: r.nameDe,
-        muscles: parseMuscles(r.primaryMusclesJson),
+        primaryMuscles: parseMuscles(r.primaryMusclesJson),
+        secondaryMuscles: parseMuscles(r.secondaryMusclesJson),
         gifUrl: r.gifUrl ?? null,
       });
     }
@@ -342,7 +384,11 @@ export async function getTemplateWithDetails(
 
   const custInfo = new Map<
     string,
-    { nameDe: string; muscles: MuscleGroup15[] }
+    {
+      nameDe: string;
+      primaryMuscles: MuscleGroup15[];
+      secondaryMuscles: MuscleGroup15[];
+    }
   >();
   if (customIds.length > 0) {
     const found = await db
@@ -350,13 +396,15 @@ export async function getTemplateWithDetails(
         id: customExercises.id,
         name: customExercises.name,
         primaryMusclesJson: customExercises.primaryMusclesJson,
+        secondaryMusclesJson: customExercises.secondaryMusclesJson,
       })
       .from(customExercises)
       .where(inArray(customExercises.id, Array.from(new Set(customIds))));
     for (const r of found) {
       custInfo.set(r.id, {
         nameDe: r.name,
-        muscles: parseMuscles(r.primaryMusclesJson),
+        primaryMuscles: parseMuscles(r.primaryMusclesJson),
+        secondaryMuscles: parseMuscles(r.secondaryMusclesJson),
       });
     }
   }
@@ -378,41 +426,54 @@ export async function getTemplateWithDetails(
     setsByEx.set(s.templateExerciseId, list);
   }
 
+  const aggregatedPrimary = new Set<MuscleGroup15>();
+  const aggregatedSecondary = new Set<MuscleGroup15>();
+  const exercises: TemplateExerciseDetail[] = exRows.map((e) => {
+    const cat =
+      e.exerciseSource === 'catalog' && e.catalogExerciseId
+        ? catInfo.get(e.catalogExerciseId)
+        : undefined;
+    const cust =
+      e.exerciseSource !== 'catalog' && e.customExerciseId
+        ? custInfo.get(e.customExerciseId)
+        : undefined;
+    const info = cat ?? cust;
+    const primaryMuscles = info?.primaryMuscles ?? [];
+    const secondaryMuscles = info?.secondaryMuscles ?? [];
+    for (const m of primaryMuscles) aggregatedPrimary.add(m);
+    for (const m of secondaryMuscles) aggregatedSecondary.add(m);
+    return {
+      id: e.id,
+      templateId: e.templateId,
+      exerciseSource: e.exerciseSource,
+      catalogExerciseId: e.catalogExerciseId ?? null,
+      customExerciseId: e.customExerciseId ?? null,
+      exerciseName: info?.nameDe ?? 'Übung',
+      primaryMuscles,
+      secondaryMuscles,
+      gifUrl: cat?.gifUrl ?? null,
+      sortOrder: e.sortOrder,
+      defaultLoadMode: e.defaultLoadMode,
+      defaultSideMode: e.defaultSideMode,
+      defaultCouplingMode: e.defaultCouplingMode,
+      restSeconds: e.restSeconds ?? null,
+      sideSwitchRestSeconds: e.sideSwitchRestSeconds,
+      notes: e.notes ?? null,
+      sets: setsByEx.get(e.id) ?? [],
+    };
+  });
+
   return {
     id: tpl.id,
     name: tpl.name,
     description: tpl.description ?? null,
     isArchived: tpl.isArchived,
     updatedAt: tpl.updatedAt,
-    exercises: exRows.map((e) => {
-      const cat =
-        e.exerciseSource === 'catalog' && e.catalogExerciseId
-          ? catInfo.get(e.catalogExerciseId)
-          : undefined;
-      const cust =
-        e.exerciseSource !== 'catalog' && e.customExerciseId
-          ? custInfo.get(e.customExerciseId)
-          : undefined;
-      const info = cat ?? cust;
-      return {
-        id: e.id,
-        templateId: e.templateId,
-        exerciseSource: e.exerciseSource,
-        catalogExerciseId: e.catalogExerciseId ?? null,
-        customExerciseId: e.customExerciseId ?? null,
-        exerciseName: info?.nameDe ?? 'Übung',
-        primaryMuscles: info?.muscles ?? [],
-        gifUrl: cat?.gifUrl ?? null,
-        sortOrder: e.sortOrder,
-        defaultLoadMode: e.defaultLoadMode,
-        defaultSideMode: e.defaultSideMode,
-        defaultCouplingMode: e.defaultCouplingMode,
-        restSeconds: e.restSeconds ?? null,
-        sideSwitchRestSeconds: e.sideSwitchRestSeconds,
-        notes: e.notes ?? null,
-        sets: setsByEx.get(e.id) ?? [],
-      };
-    }),
+    primaryMuscles: Array.from(aggregatedPrimary),
+    secondaryMuscles: Array.from(aggregatedSecondary).filter(
+      (m) => !aggregatedPrimary.has(m),
+    ),
+    exercises,
   };
 }
 

@@ -6,7 +6,7 @@ import {
   Plus,
   Trash2,
 } from 'lucide-react-native';
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Alert,
   Pressable,
@@ -23,12 +23,15 @@ import {
   ExerciseDetailSheet,
   ExerciseThumbnail,
   HairlineCard,
+  MuscleHeatmap,
+  RulerPicker,
   SegmentedSwitch,
   SetTypeBadge,
   type BottomSheetModalHandle as BottomSheetModal,
   type ExerciseDetailSheetData,
 } from '@/components/ui';
-import type { LoadMode, SetType, SideMode } from '@/db/schema';
+import { LoadModeSelector } from '@/components/ui/LoadModeSelector';
+import type { SetType, SideMode } from '@/db/schema';
 import { MUSCLE_LABELS_DE } from '@/domain/muscles';
 import { nextCouplingMode } from '@/domain/workouts/couplingState';
 import { formatRestDuration } from '@/domain/workouts/prAndVolume';
@@ -57,13 +60,6 @@ import { typography } from '@/theme/typography';
 const SIDE_OPTIONS: { value: SideMode; label: string }[] = [
   { value: 'bilateral', label: 'Beidseitig' },
   { value: 'unilateral_split', label: 'Links & Rechts' },
-];
-
-const LOAD_OPTIONS: { value: LoadMode; label: string; accessibilityLabel?: string }[] = [
-  { value: 'external_weight', label: 'kg', accessibilityLabel: 'Externes Gewicht' },
-  { value: 'weighted_bodyweight', label: '+kg', accessibilityLabel: 'Eigengewicht + Zusatz' },
-  { value: 'bodyweight', label: 'BW', accessibilityLabel: 'Eigengewicht' },
-  { value: 'assisted_bodyweight', label: '-kg', accessibilityLabel: 'Unterstützt' },
 ];
 
 const SET_TYPE_CYCLE: Record<SetType, SetType> = {
@@ -103,11 +99,56 @@ export default function TemplateEditorScreen() {
   const { templateId } = useLocalSearchParams<{ templateId: string }>();
 
   const detailSheetRef = useRef<BottomSheetModal>(null);
+  const restSaveTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(
+    new Map(),
+  );
   const [detailExercise, setDetailExercise] =
     useState<ExerciseDetailSheetData | null>(null);
   const [tpl, setTpl] = useState<TemplateWithDetails | null>(null);
   const [titleDraft, setTitleDraft] = useState('');
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    const timers = restSaveTimersRef.current;
+    return () => {
+      for (const t of timers.values()) {
+        clearTimeout(t);
+      }
+      timers.clear();
+    };
+  }, []);
+
+  const scheduleRestUpdate = useCallback(
+    (
+      exerciseId: string,
+      field: 'restSeconds' | 'sideSwitchRestSeconds',
+      value: number,
+    ) => {
+      if (!userId) return;
+      setTpl((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          exercises: prev.exercises.map((e) =>
+            e.id === exerciseId ? { ...e, [field]: value } : e,
+          ),
+        };
+      });
+      const key = `${exerciseId}:${field}`;
+      const existing = restSaveTimersRef.current.get(key);
+      if (existing) {
+        clearTimeout(existing);
+      }
+      const timer = setTimeout(() => {
+        restSaveTimersRef.current.delete(key);
+        void updateTemplateExerciseConfig(userId, exerciseId, {
+          [field]: value,
+        });
+      }, 200);
+      restSaveTimersRef.current.set(key, timer);
+    },
+    [userId],
+  );
 
   const reload = useCallback(async () => {
     if (!userId || !templateId) return;
@@ -163,7 +204,7 @@ export default function TemplateEditorScreen() {
           equipment: 'Allgemein',
           defaultLoadMode: ex.defaultLoadMode,
           primaryMuscles: ex.primaryMuscles,
-          secondaryMuscles: [],
+          secondaryMuscles: ex.secondaryMuscles,
           gifUrl: ex.gifUrl,
           instructions: [],
         });
@@ -280,6 +321,12 @@ export default function TemplateEditorScreen() {
             loading={busy}
             onPress={() => void handleStartWorkout()}
           />
+          {tpl.primaryMuscles.length > 0 || tpl.secondaryMuscles.length > 0 ? (
+            <MuscleHeatmap
+              primaryMuscles={tpl.primaryMuscles}
+              secondaryMuscles={tpl.secondaryMuscles}
+            />
+          ) : null}
         </View>
       </HairlineCard>
 
@@ -386,8 +433,8 @@ export default function TemplateEditorScreen() {
                 }
               />
 
-              <SegmentedSwitch
-                options={LOAD_OPTIONS}
+              <LoadModeSelector
+                label="Lastmodus"
                 value={ex.defaultLoadMode}
                 onChange={(mode) =>
                   void updateTemplateExerciseConfig(userId!, ex.id, {
@@ -397,102 +444,40 @@ export default function TemplateEditorScreen() {
               />
 
               {ex.defaultSideMode === 'unilateral_split' ? (
-                <View style={styles.restRow}>
-                  <Text style={[styles.caption, { color: tokens.inkSecondary }]}>
-                    Seitenwechsel-Pause
-                  </Text>
-                  <View style={styles.stepperRow}>
-                    <Pressable
-                      accessibilityRole="button"
-                      onPress={() =>
-                        void updateTemplateExerciseConfig(userId!, ex.id, {
-                          sideSwitchRestSeconds: Math.max(
-                            0,
-                            ex.sideSwitchRestSeconds - 15,
-                          ),
-                        }).then(reload)
-                      }
-                      style={[
-                        styles.stepBtn,
-                        {
-                          backgroundColor: tokens.inset,
-                          borderColor: tokens.hairlineStrong,
-                        },
-                      ]}
-                    >
-                      <Minus size={14} color={tokens.ink} />
-                    </Pressable>
-                    <Text style={[styles.monoVal, { color: tokens.ink }]}>
-                      {ex.sideSwitchRestSeconds}s
-                    </Text>
-                    <Pressable
-                      accessibilityRole="button"
-                      onPress={() =>
-                        void updateTemplateExerciseConfig(userId!, ex.id, {
-                          sideSwitchRestSeconds:
-                            ex.sideSwitchRestSeconds + 15,
-                        }).then(reload)
-                      }
-                      style={[
-                        styles.stepBtn,
-                        {
-                          backgroundColor: tokens.inset,
-                          borderColor: tokens.hairlineStrong,
-                        },
-                      ]}
-                    >
-                      <Plus size={14} color={tokens.ink} />
-                    </Pressable>
-                  </View>
+                <View style={styles.sliderSection}>
+                  <RulerPicker
+                    label="Seitenwechsel-Pause"
+                    value={ex.sideSwitchRestSeconds}
+                    min={0}
+                    max={300}
+                    step={5}
+                    compact
+                    majorTickEvery={6}
+                    formatValue={(v) => formatRestDuration(v)}
+                    formatTickLabel={(v) => formatRestDuration(v)}
+                    onChange={(sec) =>
+                      scheduleRestUpdate(ex.id, 'sideSwitchRestSeconds', sec)
+                    }
+                  />
                 </View>
               ) : null}
 
-              {/* Rest time stepper */}
-              <View style={styles.restRow}>
-                <Text style={[styles.caption, { color: tokens.inkSecondary }]}>
-                  Satzpause
-                </Text>
-                <View style={styles.stepperRow}>
-                  <Pressable
-                    accessibilityRole="button"
-                    onPress={() =>
-                      void updateTemplateExerciseConfig(userId!, ex.id, {
-                        restSeconds: Math.max(0, (ex.restSeconds ?? 120) - 15),
-                      }).then(reload)
-                    }
-                    style={[
-                      styles.stepBtn,
-                      {
-                        backgroundColor: tokens.inset,
-                        borderColor: tokens.hairlineStrong,
-                      },
-                    ]}
-                  >
-                    <Minus size={14} color={tokens.ink} />
-                  </Pressable>
-                  <Text style={[styles.monoVal, { color: tokens.ink }]}>
-                    {ex.restSeconds !== null
-                      ? formatRestDuration(ex.restSeconds)
-                      : 'Auto'}
-                  </Text>
-                  <Pressable
-                    accessibilityRole="button"
-                    onPress={() =>
-                      void updateTemplateExerciseConfig(userId!, ex.id, {
-                        restSeconds: (ex.restSeconds ?? 120) + 15,
-                      }).then(reload)
-                    }
-                    style={[
-                      styles.stepBtn,
-                      {
-                        backgroundColor: tokens.inset,
-                        borderColor: tokens.hairlineStrong,
-                      },
-                    ]}
-                  >
-                    <Plus size={14} color={tokens.ink} />
-                  </Pressable>
-                </View>
+              {/* Rest time ruler picker */}
+              <View style={styles.sliderSection}>
+                <RulerPicker
+                  label="Satzpause"
+                  value={ex.restSeconds ?? 120}
+                  min={0}
+                  max={300}
+                  step={5}
+                  compact
+                  majorTickEvery={6}
+                  formatValue={(v) => formatRestDuration(v)}
+                  formatTickLabel={(v) => formatRestDuration(v)}
+                  onChange={(sec) =>
+                    scheduleRestUpdate(ex.id, 'restSeconds', sec)
+                  }
+                />
               </View>
 
               {/* Target sets */}
@@ -713,6 +698,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: spacing.xs,
+  },
+  sliderSection: {
+    paddingVertical: 2,
   },
   restRow: {
     flexDirection: 'row',

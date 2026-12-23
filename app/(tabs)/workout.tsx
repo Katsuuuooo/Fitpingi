@@ -21,6 +21,7 @@ import {
   BottomSheetTextInput,
   HairlineCard,
   MuscleChip,
+  MuscleHeatmap,
   StatusBanner,
   type BottomSheetModalHandle as BottomSheetModal,
 } from '@/components/ui';
@@ -220,55 +221,79 @@ export default function WorkoutTabScreen() {
             </HairlineCard>
           ) : (
             <View style={styles.listGap}>
-              {templates.map((tpl) => (
-                <HairlineCard key={tpl.id} padding="compact">
-                  <View style={styles.tplCard}>
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={`Vorlage ${tpl.name} bearbeiten`}
-                      onPress={() => router.push(`/templates/${tpl.id}`)}
-                      style={({ pressed }) => [
-                        styles.tplMain,
-                        { opacity: pressed ? 0.75 : 1 },
-                      ]}
-                    >
-                      <Text style={[styles.rowTitle, { color: tokens.ink }]}>
-                        {tpl.name}
-                      </Text>
-                      <Text style={[styles.monoMeta, { color: tokens.inkMuted }]}>
-                        {formatExerciseCount(tpl.exerciseCount)}
-                      </Text>
-                      {tpl.muscleTags.length > 0 ? (
-                        <View style={styles.tagRow}>
-                          {tpl.muscleTags.map((m) => (
-                            <MuscleChip key={m} label={MUSCLE_LABELS_DE[m]} />
-                          ))}
-                        </View>
-                      ) : null}
-                    </Pressable>
+              {templates.map((tpl) => {
+                const hasMuscles =
+                  tpl.primaryMuscles.length > 0 ||
+                  tpl.secondaryMuscles.length > 0;
+                return (
+                  <HairlineCard key={tpl.id} padding="compact">
+                    <View style={styles.tplCard}>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`Vorlage ${tpl.name} bearbeiten`}
+                        onPress={() => router.push(`/templates/${tpl.id}`)}
+                        style={({ pressed }) => [
+                          styles.tplMain,
+                          { opacity: pressed ? 0.75 : 1 },
+                        ]}
+                      >
+                        <Text style={[styles.rowTitle, { color: tokens.ink }]}>
+                          {tpl.name}
+                        </Text>
+                        <Text style={[styles.monoMeta, { color: tokens.inkMuted }]}>
+                          {formatExerciseCount(tpl.exerciseCount)}
+                        </Text>
+                        {tpl.muscleTags.length > 0 ? (
+                          <View style={styles.tagRow}>
+                            {tpl.muscleTags.map((m) => (
+                              <MuscleChip key={m} label={MUSCLE_LABELS_DE[m]} />
+                            ))}
+                          </View>
+                        ) : null}
+                      </Pressable>
 
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={`${tpl.name} starten`}
-                      onPress={() => void handleStartTemplate(tpl.id)}
-                      style={({ pressed }) => [
-                        styles.playBtn,
-                        {
-                          backgroundColor: tokens.accent.accentFill,
-                          borderColor: tokens.accent.accentBorder,
-                          opacity: pressed ? 0.85 : 1,
-                        },
-                      ]}
-                    >
-                      <Play
-                        size={16}
-                        strokeWidth={2}
-                        color={tokens.accent.onAccentText}
-                      />
-                    </Pressable>
-                  </View>
-                </HairlineCard>
-              ))}
+                      {hasMuscles ? (
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={`Muskelkarte für ${tpl.name}`}
+                          onPress={() => router.push(`/templates/${tpl.id}`)}
+                          style={styles.tplHeatmap}
+                        >
+                          <MuscleHeatmap
+                            compact
+                            size="sm"
+                            showSideLabels={false}
+                            primaryMuscles={tpl.primaryMuscles}
+                            secondaryMuscles={tpl.secondaryMuscles}
+                            width={84}
+                            height={62}
+                          />
+                        </Pressable>
+                      ) : null}
+
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`${tpl.name} starten`}
+                        onPress={() => void handleStartTemplate(tpl.id)}
+                        style={({ pressed }) => [
+                          styles.playBtn,
+                          {
+                            backgroundColor: tokens.accent.accentFill,
+                            borderColor: tokens.accent.accentBorder,
+                            opacity: pressed ? 0.85 : 1,
+                          },
+                        ]}
+                      >
+                        <Play
+                          size={16}
+                          strokeWidth={2}
+                          color={tokens.accent.onAccentText}
+                        />
+                      </Pressable>
+                    </View>
+                  </HairlineCard>
+                );
+              })}
             </View>
           )}
         </View>
@@ -407,7 +432,10 @@ const styles = StyleSheet.create({
   tplCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.sm,
+    gap: spacing.xs,
+  },
+  tplHeatmap: {
+    flexShrink: 0,
   },
   tplMain: {
     flex: 1,
