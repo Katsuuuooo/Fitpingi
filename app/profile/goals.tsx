@@ -21,6 +21,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   ActionButton,
   HairlineCard,
+  RulerPicker,
   SegmentedSwitch,
   StatusBanner,
   type SegmentedOption,
@@ -119,13 +120,6 @@ function formatNumberDraft(value: number | null): string {
     return '';
   }
   return String(value);
-}
-
-function formatActivityFactorDraft(value: number): string {
-  if (!Number.isFinite(value)) {
-    return '';
-  }
-  return String(value).replace('.', ',');
 }
 
 function detectActivityLevel(factor: number): ActivityLevel {
@@ -264,29 +258,19 @@ export default function ProfileGoalsScreen() {
     createInitialGoalState(),
   );
 
-  // Raw text drafts so German decimal input (`1,55`) and partial edits never jump cursor.
-  const [heightDraft, setHeightDraft] = useState('');
-  const [weightDraft, setWeightDraft] = useState('');
+  // Raw text drafts so partial edits never jump cursor.
   const [birthDateDraft, setBirthDateDraft] = useState('');
   const [preservedMonthDay, setPreservedMonthDay] = useState<string | null>(null);
-  const [activityFactorDraft, setActivityFactorDraft] = useState(
-    formatActivityFactorDraft(createInitialGoalState().activity_factor),
-  );
   const [offsetDraft, setOffsetDraft] = useState('0');
-  const [calorieDraft, setCalorieDraft] = useState('');
   const [proteinDraft, setProteinDraft] = useState('');
   const [carbsDraft, setCarbsDraft] = useState('');
   const [fatDraft, setFatDraft] = useState('');
 
   const syncDraftsFromState = (next: ProfileGoalInput) => {
-    setHeightDraft(formatNumberDraft(next.height_cm));
-    setWeightDraft(formatNumberDraft(next.weight_kg));
     setBirthDateDraft(
       toBirthDateDraft(next.birth_date, next.birth_date_precision),
     );
-    setActivityFactorDraft(formatActivityFactorDraft(next.activity_factor));
     setOffsetDraft(formatNumberDraft(next.goal_offset_kcal));
-    setCalorieDraft(formatNumberDraft(next.calorie_target_kcal));
     setProteinDraft(formatNumberDraft(next.protein_g));
     setCarbsDraft(formatNumberDraft(next.carbs_g));
     setFatDraft(formatNumberDraft(next.fat_g));
@@ -441,7 +425,6 @@ export default function ProfileGoalsScreen() {
           is_fat_fixed: calc.pins.is_fat_fixed,
         };
         setState(updated);
-        setCalorieDraft(formatNumberDraft(updated.calorie_target_kcal));
         setProteinDraft(formatNumberDraft(updated.protein_g));
         setCarbsDraft(formatNumberDraft(updated.carbs_g));
         setFatDraft(formatNumberDraft(updated.fat_g));
@@ -501,14 +484,12 @@ export default function ProfileGoalsScreen() {
       is_fat_fixed: calc.pins.is_fat_fixed,
     };
     setState(updated);
-    setCalorieDraft(formatNumberDraft(updated.calorie_target_kcal));
     setProteinDraft(formatNumberDraft(updated.protein_g));
     setCarbsDraft(formatNumberDraft(updated.carbs_g));
     setFatDraft(formatNumberDraft(updated.fat_g));
   };
 
   const handleHeightChange = (text: string) => {
-    setHeightDraft(text);
     applyStateWithAutoEstimate({
       ...state,
       height_cm: parseDecimalInput(text),
@@ -516,7 +497,6 @@ export default function ProfileGoalsScreen() {
   };
 
   const handleWeightChange = (text: string) => {
-    setWeightDraft(text);
     applyStateWithAutoEstimate({
       ...state,
       weight_kg: parseDecimalInput(text),
@@ -604,7 +584,6 @@ export default function ProfileGoalsScreen() {
 
   const handleActivityLevelSelect = (level: ActivityLevel) => {
     const nextFactor = getActivityFactorForLevel(level, state.activity_factor);
-    setActivityFactorDraft(formatActivityFactorDraft(nextFactor));
     applyStateWithAutoEstimate({
       ...state,
       activity_level: level,
@@ -613,7 +592,6 @@ export default function ProfileGoalsScreen() {
   };
 
   const handleActivityFactorChange = (text: string) => {
-    setActivityFactorDraft(text);
     const parsed = parseDecimalInput(text);
     const factor = parsed === null ? Number.NaN : parsed;
     const nextLevel: ActivityLevel = Number.isFinite(factor)
@@ -660,19 +638,8 @@ export default function ProfileGoalsScreen() {
     });
   };
 
-  const handleOffsetBlur = () => {
-    setFocusedField(null);
-    if (hasIncompleteOffset) {
-      applyStateWithAutoEstimate({
-        ...state,
-        goal_offset_kcal: Number.NaN,
-      });
-    }
-  };
-
   const handleCalorieChange = (text: string) => {
     clearFeedback();
-    setCalorieDraft(text);
     const parsed = parseIntInput(text);
 
     if (parsed === null || !Number.isInteger(parsed) || parsed < 0) {
@@ -847,7 +814,6 @@ export default function ProfileGoalsScreen() {
       is_fat_fixed: calc.pins.is_fat_fixed,
     };
     setState(updated);
-    setCalorieDraft(formatNumberDraft(updated.calorie_target_kcal));
     if (field !== 'protein_g') setProteinDraft(formatNumberDraft(updated.protein_g));
     if (field !== 'carbs_g') setCarbsDraft(formatNumberDraft(updated.carbs_g));
     if (field !== 'fat_g') setFatDraft(formatNumberDraft(updated.fat_g));
@@ -1003,61 +969,40 @@ export default function ProfileGoalsScreen() {
               />
             </View>
 
-            <View style={styles.twoCol}>
-              <View style={styles.col}>
-                <Text style={[styles.label, { color: tokens.ink }]}>
-                  Größe (cm)
-                </Text>
-                <TextInput
-                  value={heightDraft}
-                  onChangeText={handleHeightChange}
-                  onFocus={() => setFocusedField('height')}
-                  onBlur={() => setFocusedField(null)}
-                  placeholder="180"
-                  placeholderTextColor={tokens.inkMuted}
-                  keyboardType="decimal-pad"
-                  style={[
-                    styles.monoInputField,
-                    {
-                      backgroundColor: tokens.inset,
-                      color: tokens.ink,
-                      ...getFieldBorder(
-                        focusedField === 'height',
-                        errorFields.has('height_cm'),
-                        tokens,
-                      ),
-                    },
-                  ]}
-                />
-              </View>
+            <RulerPicker
+              label="Größe"
+              value={
+                state.height_cm !== null && Number.isFinite(state.height_cm)
+                  ? Math.max(120, Math.min(230, state.height_cm))
+                  : 175
+              }
+              min={120}
+              max={230}
+              step={1}
+              unit="cm"
+              majorTickEvery={10}
+              compact
+              onChange={(val) => handleHeightChange(String(Math.round(val)))}
+            />
 
-              <View style={styles.col}>
-                <Text style={[styles.label, { color: tokens.ink }]}>
-                  Gewicht (kg)
-                </Text>
-                <TextInput
-                  value={weightDraft}
-                  onChangeText={handleWeightChange}
-                  onFocus={() => setFocusedField('weight')}
-                  onBlur={() => setFocusedField(null)}
-                  placeholder="80"
-                  placeholderTextColor={tokens.inkMuted}
-                  keyboardType="decimal-pad"
-                  style={[
-                    styles.monoInputField,
-                    {
-                      backgroundColor: tokens.inset,
-                      color: tokens.ink,
-                      ...getFieldBorder(
-                        focusedField === 'weight',
-                        errorFields.has('weight_kg'),
-                        tokens,
-                      ),
-                    },
-                  ]}
-                />
-              </View>
-            </View>
+            <RulerPicker
+              label="Gewicht"
+              value={
+                state.weight_kg !== null && Number.isFinite(state.weight_kg)
+                  ? Math.max(35, Math.min(200, state.weight_kg))
+                  : 75
+              }
+              min={35}
+              max={200}
+              step={0.5}
+              unit="kg"
+              majorTickEvery={10}
+              formatValue={(v) => v.toFixed(1).replace('.', ',')}
+              compact
+              onChange={(val) =>
+                handleWeightChange(val.toFixed(1).replace('.', ','))
+              }
+            />
 
             <View style={styles.fieldGroup}>
               <Text style={[styles.label, { color: tokens.ink }]}>
@@ -1071,41 +1016,51 @@ export default function ProfileGoalsScreen() {
               />
             </View>
 
-            <View style={styles.fieldGroup}>
-              <Text style={[styles.label, { color: tokens.ink }]}>
-                {state.birth_date_precision === 'year'
-                  ? 'Geburtsjahr (JJJJ)'
-                  : 'Geburtsdatum (JJJJ-MM-TT)'}
-              </Text>
-              <TextInput
-                value={birthDateDraft}
-                onChangeText={handleBirthDateChange}
-                onFocus={() => setFocusedField('birthDate')}
-                onBlur={() => setFocusedField(null)}
-                placeholder={
-                  state.birth_date_precision === 'year' ? '1995' : '1995-06-15'
-                }
-                placeholderTextColor={tokens.inkMuted}
-                keyboardType={
-                  state.birth_date_precision === 'year'
-                    ? 'number-pad'
-                    : 'numbers-and-punctuation'
-                }
-                maxLength={state.birth_date_precision === 'year' ? 4 : 10}
-                style={[
-                  styles.monoInputField,
-                  {
-                    backgroundColor: tokens.inset,
-                    color: tokens.ink,
-                    ...getFieldBorder(
-                      focusedField === 'birthDate',
-                      errorFields.has('birth_date'),
-                      tokens,
-                    ),
-                  },
-                ]}
+            {state.birth_date_precision === 'year' ? (
+              <RulerPicker
+                label="Geburtsjahr"
+                value={(() => {
+                  const parsed = parseIntInput(birthDateDraft);
+                  return parsed !== null && Number.isInteger(parsed)
+                    ? Math.max(1940, Math.min(2015, parsed))
+                    : 1995;
+                })()}
+                min={1940}
+                max={2015}
+                step={1}
+                majorTickEvery={10}
+                compact
+                onChange={(val) => handleBirthDateChange(String(Math.round(val)))}
               />
-            </View>
+            ) : (
+              <View style={styles.fieldGroup}>
+                <Text style={[styles.label, { color: tokens.ink }]}>
+                  Geburtsdatum (JJJJ-MM-TT)
+                </Text>
+                <TextInput
+                  value={birthDateDraft}
+                  onChangeText={handleBirthDateChange}
+                  onFocus={() => setFocusedField('birthDate')}
+                  onBlur={() => setFocusedField(null)}
+                  placeholder="1995-06-15"
+                  placeholderTextColor={tokens.inkMuted}
+                  keyboardType="numbers-and-punctuation"
+                  maxLength={10}
+                  style={[
+                    styles.monoInputField,
+                    {
+                      backgroundColor: tokens.inset,
+                      color: tokens.ink,
+                      ...getFieldBorder(
+                        focusedField === 'birthDate',
+                        errorFields.has('birth_date'),
+                        tokens,
+                      ),
+                    },
+                  ]}
+                />
+              </View>
+            )}
 
             <View style={styles.fieldGroup}>
               <Text style={[styles.label, { color: tokens.ink }]}>
@@ -1190,33 +1145,24 @@ export default function ProfileGoalsScreen() {
               })}
             </View>
 
-            <View style={styles.fieldGroup}>
-              <Text style={[styles.label, { color: tokens.ink }]}>
-                Aktivitätsfaktor (1,0 – 3,0)
-              </Text>
-              <TextInput
-                value={activityFactorDraft}
-                onChangeText={handleActivityFactorChange}
-                onFocus={() => setFocusedField('activityFactor')}
-                onBlur={() => setFocusedField(null)}
-                placeholder="1,55"
-                placeholderTextColor={tokens.inkMuted}
-                keyboardType="decimal-pad"
-                accessibilityLabel="Aktivitätsfaktor"
-                style={[
-                  styles.monoInputField,
-                  {
-                    backgroundColor: tokens.inset,
-                    color: tokens.ink,
-                    ...getFieldBorder(
-                      focusedField === 'activityFactor',
-                      errorFields.has('activity_factor'),
-                      tokens,
-                    ),
-                  },
-                ]}
-              />
-            </View>
+            <RulerPicker
+              label="Aktivitätsfaktor"
+              value={
+                Number.isFinite(state.activity_factor)
+                  ? Math.max(1.0, Math.min(2.5, state.activity_factor))
+                  : 1.55
+              }
+              min={1.0}
+              max={2.5}
+              step={0.05}
+              majorTickEvery={5}
+              formatValue={(v) => v.toFixed(2).replace('.', ',')}
+              formatTickLabel={(v) => v.toFixed(1).replace('.', ',')}
+              compact
+              onChange={(val) =>
+                handleActivityFactorChange(val.toFixed(2).replace('.', ','))
+              }
+            />
 
             <View style={styles.fieldGroup}>
               <Text style={[styles.label, { color: tokens.ink }]}>Ziel</Text>
@@ -1228,33 +1174,22 @@ export default function ProfileGoalsScreen() {
               />
             </View>
 
-            <View style={styles.fieldGroup}>
-              <Text style={[styles.label, { color: tokens.ink }]}>
-                Kalorien-Anpassung (kcal, mit Vorzeichen)
-              </Text>
-              <TextInput
-                value={offsetDraft}
-                onChangeText={handleOffsetChange}
-                onFocus={() => setFocusedField('offset')}
-                onBlur={handleOffsetBlur}
-                placeholder="0"
-                placeholderTextColor={tokens.inkMuted}
-                keyboardType="numbers-and-punctuation"
-                accessibilityLabel="Kalorien-Anpassung in kcal"
-                style={[
-                  styles.monoInputField,
-                  {
-                    backgroundColor: tokens.inset,
-                    color: tokens.ink,
-                    ...getFieldBorder(
-                      focusedField === 'offset',
-                      errorFields.has('goal_offset_kcal'),
-                      tokens,
-                    ),
-                  },
-                ]}
-              />
-            </View>
+            <RulerPicker
+              label="Kalorien-Anpassung"
+              value={
+                Number.isFinite(state.goal_offset_kcal)
+                  ? Math.max(-1000, Math.min(1000, state.goal_offset_kcal))
+                  : 0
+              }
+              min={-1000}
+              max={1000}
+              step={50}
+              unit="kcal"
+              majorTickEvery={5}
+              formatValue={(v) => (v > 0 ? `+${Math.round(v)}` : `${Math.round(v)}`)}
+              compact
+              onChange={(val) => handleOffsetChange(String(Math.round(val)))}
+            />
           </View>
         </HairlineCard>
 
@@ -1336,27 +1271,19 @@ export default function ProfileGoalsScreen() {
                   </Text>
                 )}
               </View>
-              <TextInput
-                value={calorieDraft}
-                onChangeText={handleCalorieChange}
-                onFocus={() => setFocusedField('calories')}
-                onBlur={() => setFocusedField(null)}
-                placeholder="z. B. 2400"
-                placeholderTextColor={tokens.inkMuted}
-                keyboardType="number-pad"
-                accessibilityLabel="Tägliches Kalorienziel in kcal"
-                style={[
-                  styles.monoInputField,
-                  {
-                    backgroundColor: tokens.inset,
-                    color: tokens.inkBlack,
-                    ...getFieldBorder(
-                      focusedField === 'calories',
-                      errorFields.has('calorie_target_kcal'),
-                      tokens,
-                    ),
-                  },
-                ]}
+              <RulerPicker
+                value={
+                  state.calorie_target_kcal !== null &&
+                  Number.isFinite(state.calorie_target_kcal)
+                    ? Math.max(1000, Math.min(5000, state.calorie_target_kcal))
+                    : (estimate?.estimatedKcal ?? 2200)
+                }
+                min={1000}
+                max={5000}
+                step={50}
+                unit="kcal"
+                majorTickEvery={10}
+                onChange={(val) => handleCalorieChange(String(Math.round(val)))}
               />
             </View>
           </View>
@@ -1385,98 +1312,98 @@ export default function ProfileGoalsScreen() {
                 {
                   field: 'protein_g' as const,
                   pinField: 'is_protein_fixed' as const,
-                  label: 'Protein (g)',
+                  label: 'Protein',
                   draft: proteinDraft,
                   isFixed: state.is_protein_fixed,
+                  max: 400,
+                  majorTickEvery: 10,
                 },
                 {
                   field: 'carbs_g' as const,
                   pinField: 'is_carbs_fixed' as const,
-                  label: 'Kohlenhydrate (g)',
+                  label: 'Kohlenhydrate',
                   draft: carbsDraft,
                   isFixed: state.is_carbs_fixed,
+                  max: 700,
+                  majorTickEvery: 10,
                 },
                 {
                   field: 'fat_g' as const,
                   pinField: 'is_fat_fixed' as const,
-                  label: 'Fett (g)',
+                  label: 'Fett',
                   draft: fatDraft,
                   isFixed: state.is_fat_fixed,
+                  max: 200,
+                  majorTickEvery: 5,
                 },
               ] as const
             ).map((macro) => {
               const PinIcon = macro.isFixed ? Lock : Unlock;
+              const currentNum = parseIntInput(macro.draft);
+              const sliderValue =
+                currentNum !== null && Number.isFinite(currentNum)
+                  ? Math.max(0, Math.min(macro.max, currentNum))
+                  : 0;
               return (
-                <View key={macro.field} style={styles.macroRow}>
-                  <View style={styles.macroInputWrap}>
-                    <Text style={[styles.caption, { color: tokens.inkSecondary }]}>
-                      {macro.label}
+                <View key={macro.field} style={styles.fieldGroup}>
+                  <View style={styles.sectionHeaderRow}>
+                    <Text style={[styles.label, { color: tokens.ink }]}>
+                      {macro.label} (g)
                     </Text>
-                    <TextInput
-                      value={macro.draft}
-                      onChangeText={(text) => handleMacroChange(macro.field, text)}
-                      onFocus={() => setFocusedField(macro.field)}
-                      onBlur={() => setFocusedField(null)}
-                      placeholder="0"
-                      placeholderTextColor={tokens.inkMuted}
-                      keyboardType="number-pad"
-                      accessibilityLabel={macro.label}
-                      style={[
-                        styles.monoInputField,
+                    <Pressable
+                      accessibilityRole="switch"
+                      accessibilityLabel={`${macro.label} fixieren`}
+                      accessibilityState={{ checked: macro.isFixed }}
+                      onPress={() => handleTogglePin(macro.pinField)}
+                      style={({ pressed }) => [
+                        styles.pinButton,
                         {
-                          backgroundColor: tokens.inset,
-                          color: tokens.ink,
-                          ...getFieldBorder(
-                            focusedField === macro.field,
-                            errorFields.has(macro.field),
-                            tokens,
-                          ),
-                        },
-                      ]}
-                    />
-                  </View>
-
-                  <Pressable
-                    accessibilityRole="switch"
-                    accessibilityLabel={`${macro.label} fixieren`}
-                    accessibilityState={{ checked: macro.isFixed }}
-                    onPress={() => handleTogglePin(macro.pinField)}
-                    style={({ pressed }) => [
-                      styles.pinButton,
-                      {
-                        // Dark-Mode subtleBg rule: text on accentSubtleBg uses `accentText` or `ink`.
-                        backgroundColor: macro.isFixed
-                          ? tokens.accent.accentSubtleBg
-                          : tokens.inset,
-                        borderColor: macro.isFixed
-                          ? tokens.accent.accentBorder
-                          : tokens.hairlineStrong,
-                        opacity: pressed ? 0.85 : 1,
-                      },
-                    ]}
-                  >
-                    <PinIcon
-                      size={16}
-                      strokeWidth={1.75}
-                      color={
-                        macro.isFixed
-                          ? tokens.accent.accentText
-                          : tokens.inkSecondary
-                      }
-                    />
-                    <Text
-                      style={[
-                        styles.pinLabel,
-                        {
-                          color: macro.isFixed
-                            ? tokens.accent.accentText
-                            : tokens.inkSecondary,
+                          // Dark-Mode subtleBg rule: text on accentSubtleBg uses `accentText` or `ink`.
+                          backgroundColor: macro.isFixed
+                            ? tokens.accent.accentSubtleBg
+                            : tokens.inset,
+                          borderColor: macro.isFixed
+                            ? tokens.accent.accentBorder
+                            : tokens.hairlineStrong,
+                          opacity: pressed ? 0.85 : 1,
                         },
                       ]}
                     >
-                      {macro.isFixed ? 'Fixiert' : 'Frei'}
-                    </Text>
-                  </Pressable>
+                      <PinIcon
+                        size={16}
+                        strokeWidth={1.75}
+                        color={
+                          macro.isFixed
+                            ? tokens.accent.accentText
+                            : tokens.inkSecondary
+                        }
+                      />
+                      <Text
+                        style={[
+                          styles.pinLabel,
+                          {
+                            color: macro.isFixed
+                              ? tokens.accent.accentText
+                              : tokens.inkSecondary,
+                          },
+                        ]}
+                      >
+                        {macro.isFixed ? 'Fixiert' : 'Frei'}
+                      </Text>
+                    </Pressable>
+                  </View>
+                  <RulerPicker
+                    value={sliderValue}
+                    min={0}
+                    max={macro.max}
+                    step={5}
+                    unit="g"
+                    majorTickEvery={macro.majorTickEvery}
+                    compact
+                    onChange={(val) =>
+                      handleMacroChange(macro.field, String(Math.round(val)))
+                    }
+                  />
                 </View>
               );
             })}
