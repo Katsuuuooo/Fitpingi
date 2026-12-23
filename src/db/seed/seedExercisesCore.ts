@@ -76,10 +76,27 @@ export async function seedExercisesIntoSqlite(
       : 0;
   const existingTranslations = Number(translationStats?.cnt ?? 0);
 
+  const snapshotHasInstructionsDe = snapshot.translationsDe.some(
+    (tr) => tr.instructionsDe.length > 0,
+  );
+  let missingInstructionsDe = false;
   if (
+    snapshotHasInstructionsDe &&
     existingCatalog >= expectedCatalog &&
     existingTranslations >= expectedTranslations &&
     minVer >= snapshot.catalogVersion
+  ) {
+    const emptyInstrStats = await executor.getFirstAsync<{ cnt: number }>(
+      `SELECT COUNT(*) AS cnt FROM exercise_translations_de WHERE instructions_de_json IS NULL OR instructions_de_json = '[]'`,
+    );
+    missingInstructionsDe = Number(emptyInstrStats?.cnt ?? 0) > 0;
+  }
+
+  if (
+    existingCatalog >= expectedCatalog &&
+    existingTranslations >= expectedTranslations &&
+    minVer >= snapshot.catalogVersion &&
+    !missingInstructionsDe
   ) {
     return {
       skipped: true,

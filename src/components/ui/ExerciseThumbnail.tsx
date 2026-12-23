@@ -1,5 +1,5 @@
 import { Dumbbell } from 'lucide-react-native';
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { memo, useEffect, useMemo, useState } from 'react';
 import { Image, StyleSheet, View } from 'react-native';
 
 import {
@@ -23,7 +23,7 @@ export interface ExerciseThumbnailProps {
  * MoveKit Preview (toggleable in Settings), caches locally for offline use,
  * and falls back immediately to a monochrome `Dumbbell` icon.
  */
-export function ExerciseThumbnail({
+export const ExerciseThumbnail = memo(function ExerciseThumbnail({
   catalogExerciseId,
   fallbackGifUrl = null,
   size = 44,
@@ -99,7 +99,7 @@ export function ExerciseThumbnail({
       )}
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   frame: {

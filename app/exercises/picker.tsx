@@ -14,6 +14,7 @@ import {
 import {
   ActionButton,
   ExerciseDetailSheet,
+  ExerciseThumbnail,
   MuscleChip,
   type BottomSheetModalHandle as BottomSheetModal,
 } from '@/components/ui';
@@ -182,6 +183,10 @@ export default function ExercisePickerScreen() {
         data={results}
         keyExtractor={(item) => item.key}
         keyboardShouldPersistTaps="handled"
+        initialNumToRender={14}
+        maxToRenderPerBatch={10}
+        windowSize={7}
+        removeClippedSubviews
         contentContainerStyle={styles.listContent}
         ListEmptyComponent={
           <Text style={[styles.emptyText, { color: tokens.inkMuted }]}>
@@ -209,44 +214,53 @@ export default function ExercisePickerScreen() {
                 { opacity: pressed ? 0.75 : 1 },
               ]}
             >
-              <View style={styles.itemTitleRow}>
-                <Text
-                  style={[styles.itemName, { color: tokens.ink }]}
-                  numberOfLines={1}
-                >
-                  {item.nameDe}
-                </Text>
-                {item.source === 'custom' ? (
-                  <View
-                    style={[
-                      styles.customTag,
-                      {
-                        backgroundColor: tokens.accent.accentSubtleBg,
-                        borderColor: tokens.accent.accentBorder,
-                      },
-                    ]}
+              <ExerciseThumbnail
+                catalogExerciseId={
+                  item.source === 'catalog' ? item.id : null
+                }
+                fallbackGifUrl={item.gifUrl}
+                size={44}
+              />
+              <View style={styles.itemTextCol}>
+                <View style={styles.itemTitleRow}>
+                  <Text
+                    style={[styles.itemName, { color: tokens.ink }]}
+                    numberOfLines={1}
                   >
-                    <Text
+                    {item.nameDe}
+                  </Text>
+                  {item.source === 'custom' ? (
+                    <View
                       style={[
-                        styles.customTagText,
-                        { color: tokens.accent.accentText },
+                        styles.customTag,
+                        {
+                          backgroundColor: tokens.accent.accentSubtleBg,
+                          borderColor: tokens.accent.accentBorder,
+                        },
                       ]}
                     >
-                      Eigen
-                    </Text>
-                  </View>
-                ) : null}
+                      <Text
+                        style={[
+                          styles.customTagText,
+                          { color: tokens.accent.accentText },
+                        ]}
+                      >
+                        Eigen
+                      </Text>
+                    </View>
+                  ) : null}
+                </View>
+                <Text
+                  style={[styles.itemMeta, { color: tokens.inkMuted }]}
+                  numberOfLines={1}
+                >
+                  {item.primaryMuscles
+                    .map((m) => MUSCLE_LABELS_DE[m])
+                    .join(' · ') || 'Allgemein'}{' '}
+                  · {item.equipment}
+                  {item.nameEn ? ` · ${item.nameEn}` : ''}
+                </Text>
               </View>
-              <Text
-                style={[styles.itemMeta, { color: tokens.inkMuted }]}
-                numberOfLines={1}
-              >
-                {item.primaryMuscles
-                  .map((m) => MUSCLE_LABELS_DE[m])
-                  .join(' · ') || 'Allgemein'}{' '}
-                · {item.equipment}
-                {item.nameEn ? ` · ${item.nameEn}` : ''}
-              </Text>
             </Pressable>
 
             <Pressable
@@ -356,7 +370,7 @@ const styles = StyleSheet.create({
     paddingBottom: spacing.xl,
   },
   itemRow: {
-    minHeight: 60,
+    minHeight: 64,
     flexDirection: 'row',
     alignItems: 'center',
     borderBottomWidth: StyleSheet.hairlineWidth,
@@ -364,7 +378,13 @@ const styles = StyleSheet.create({
   },
   itemMain: {
     flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
     paddingVertical: spacing.xs,
+    gap: spacing.sm,
+  },
+  itemTextCol: {
+    flex: 1,
     gap: 2,
     justifyContent: 'center',
   },

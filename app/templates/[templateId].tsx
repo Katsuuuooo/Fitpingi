@@ -23,6 +23,7 @@ import {
   ExerciseDetailSheet,
   ExerciseThumbnail,
   HairlineCard,
+  MuscleHeatmap,
   SegmentedSwitch,
   SetTypeBadge,
   type BottomSheetModalHandle as BottomSheetModal,
@@ -163,7 +164,7 @@ export default function TemplateEditorScreen() {
           equipment: 'Allgemein',
           defaultLoadMode: ex.defaultLoadMode,
           primaryMuscles: ex.primaryMuscles,
-          secondaryMuscles: [],
+          secondaryMuscles: ex.secondaryMuscles,
           gifUrl: ex.gifUrl,
           instructions: [],
         });
@@ -280,6 +281,12 @@ export default function TemplateEditorScreen() {
             loading={busy}
             onPress={() => void handleStartWorkout()}
           />
+          {tpl.primaryMuscles.length > 0 || tpl.secondaryMuscles.length > 0 ? (
+            <MuscleHeatmap
+              primaryMuscles={tpl.primaryMuscles}
+              secondaryMuscles={tpl.secondaryMuscles}
+            />
+          ) : null}
         </View>
       </HairlineCard>
 
