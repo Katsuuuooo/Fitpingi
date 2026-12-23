@@ -351,7 +351,6 @@ export function MuscleSilhouette({
                   fill="transparent"
                   stroke="transparent"
                   strokeWidth={6}
-                  onPress={() => handlePressMuscle(muscle)}
                 />
               ))
             : null}
