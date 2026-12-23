@@ -26,6 +26,7 @@ import {
   ActionButton,
   BottomSheetShell,
   HairlineCard,
+  SegmentedSwitch,
   StatusBanner,
   type BottomSheetModalHandle as BottomSheetModal,
 } from '@/components/ui';
@@ -36,11 +37,13 @@ import {
   type NutritionDaySummary,
 } from '@/domain/nutrition/nutritionMath';
 import {
+  addIsoDays,
   diffIsoDays,
   findLatestActiveAutoShiftForUndo,
   findNextScheduledWorkout,
   formatWeekdayShortDe,
   resolveScheduledDay,
+  resolveScheduleRange,
   type ActiveAutoShiftBanner,
   type ResolvedScheduleDay,
   type ScheduledDayStatus,
@@ -76,6 +79,13 @@ import {
 } from '@/theme/tokens';
 import { useTheme } from '@/theme/ThemeProvider';
 import { typography } from '@/theme/typography';
+
+type PlanViewMode = 'calendar' | 'cycle';
+
+const VIEW_MODE_OPTIONS = [
+  { value: 'calendar', label: 'Kalender', accessibilityLabel: 'Kalenderansicht' },
+  { value: 'cycle', label: 'Zyklus', accessibilityLabel: 'Zyklusansicht' },
+] as const;
 
 function formatShortDateDe(iso: string): string {
   if (iso.length !== 10) {
@@ -150,6 +160,7 @@ export default function TodayScreen() {
     useState<ActiveSessionDetail | null>(null);
   const [planData, setPlanData] = useState<ActivePlanData | null>(null);
   const [todayDay, setTodayDay] = useState<ResolvedScheduleDay | null>(null);
+  const [weekDays, setWeekDays] = useState<ResolvedScheduleDay[]>([]);
   const [nextWorkout, setNextWorkout] = useState<ResolvedScheduleDay | null>(
     null,
   );
@@ -160,6 +171,7 @@ export default function TodayScreen() {
     SupplementReminder[]
   >([]);
   const [suppTakenMap, setSuppTakenMap] = useState<Record<string, boolean>>({});
+  const [viewMode, setViewMode] = useState<PlanViewMode>('calendar');
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
@@ -169,12 +181,19 @@ export default function TodayScreen() {
       setPlanData(data);
       if (!data) {
         setTodayDay(null);
+        setWeekDays([]);
         setNextWorkout(null);
         setUndoBanner(null);
         return;
       }
       const today = resolveScheduledDay(
         currentLogicalDate,
+        data.context,
+        currentLogicalDate,
+      );
+      const week = resolveScheduleRange(
+        currentLogicalDate,
+        addIsoDays(currentLogicalDate, 6),
         data.context,
         currentLogicalDate,
       );
@@ -192,6 +211,7 @@ export default function TodayScreen() {
         : null;
 
       setTodayDay(today);
+      setWeekDays(week);
       setNextWorkout(upcoming);
       setUndoBanner(banner);
     },
@@ -536,6 +556,9 @@ export default function TodayScreen() {
     : 1;
   const pullForwardDeltaLabel =
     pullForwardDelta === 1 ? '1 Tag' : `${pullForwardDelta} Tage`;
+
+  const cycleSlots = planData?.currentRevision?.slots ?? [];
+  const templateNames = planData?.context.templateNames ?? {};
 
   return (
     <>
@@ -1149,6 +1172,166 @@ export default function TodayScreen() {
             </View>
           </HairlineCard>
         ) : null}
+
+        {planData ? (
+          <HairlineCard>
+            <View style={styles.scheduleSection}>
+              <SegmentedSwitch
+                options={VIEW_MODE_OPTIONS}
+                value={viewMode}
+                onChange={setViewMode}
+                shape="rounded"
+                accessibilityLabel="Planansicht umschalten"
+              />
+
+              {viewMode === 'calendar' ? (
+                <View style={styles.rowsList}>
+                  {weekDays.map((day) => {
+                    const badge = getStatusBadgeColors(day.status);
+                    const isToday = day.date === logicalDate;
+                    const label =
+                      day.slotType === 'workout'
+                        ? (day.templateName ?? 'Training')
+                        : getStatusLabel(day.status);
+                    return (
+                      <View
+                        key={day.date}
+                        style={[
+                          styles.scheduleRow,
+                          {
+                            backgroundColor: isToday
+                              ? tokens.accent.accentSubtleBg
+                              : tokens.inset,
+                            borderColor: isToday
+                              ? tokens.accent.accentBorder
+                              : tokens.hairline,
+                          },
+                        ]}
+                      >
+                        <View style={styles.scheduleDateCol}>
+                          <Text
+                            style={[
+                              styles.monoRowLabel,
+                              {
+                                color: isToday
+                                  ? tokens.accent.accentText
+                                  : tokens.ink,
+                              },
+                            ]}
+                          >
+                            {formatWeekdayShortDe(day.date)}
+                          </Text>
+                          <Text
+                            style={[
+                              styles.monoRowSub,
+                              {
+                                color: isToday
+                                  ? tokens.ink
+                                  : tokens.inkSecondary,
+                              },
+                            ]}
+                          >
+                            {formatShortDateDe(day.date)}
+                          </Text>
+                        </View>
+                        <Text
+                          style={[
+                            styles.scheduleName,
+                            { color: tokens.inkBlack },
+                          ]}
+                          numberOfLines={1}
+                        >
+                          {label}
+                        </Text>
+                        <View
+                          style={[
+                            styles.statusBadge,
+                            {
+                              backgroundColor: badge.bg,
+                              borderColor: badge.border,
+                            },
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.statusBadgeText,
+                              { color: badge.fg },
+                            ]}
+                          >
+                            {getStatusLabel(day.status)}
+                          </Text>
+                        </View>
+                      </View>
+                    );
+                  })}
+                </View>
+              ) : (
+                <View style={styles.rowsList}>
+                  {cycleSlots.length === 0 ? (
+                    <Text
+                      style={[styles.bodySm, { color: tokens.inkSecondary }]}
+                    >
+                      Keine Slots in der aktuellen Revision.
+                    </Text>
+                  ) : (
+                    cycleSlots.map((slot) => {
+                      const isWorkout = slot.slotType === 'workout';
+                      const slotName = isWorkout
+                        ? slot.templateId
+                          ? (templateNames[slot.templateId] ?? 'Vorlage')
+                          : 'Vorlage'
+                        : 'Rest Day';
+                      return (
+                        <View
+                          key={slot.id}
+                          style={[
+                            styles.scheduleRow,
+                            {
+                              backgroundColor: tokens.inset,
+                              borderColor: tokens.hairline,
+                            },
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.monoRowLabel,
+                              { color: tokens.ink, minWidth: 52 },
+                            ]}
+                          >
+                            Tag {slot.slotIndex + 1}
+                          </Text>
+                          <Text
+                            style={[
+                              styles.scheduleName,
+                              { color: tokens.inkBlack },
+                            ]}
+                            numberOfLines={1}
+                          >
+                            {slotName}
+                          </Text>
+                          <Text
+                            style={[
+                              styles.monoRowSub,
+                              { color: tokens.inkSecondary },
+                            ]}
+                          >
+                            {isWorkout ? 'Training' : 'Pause'}
+                          </Text>
+                        </View>
+                      );
+                    })
+                  )}
+                  <ActionButton
+                    variant="secondary"
+                    icon={Pencil}
+                    label="Plan bearbeiten"
+                    onPress={() => router.push('/plan/editor')}
+                  />
+                </View>
+              )}
+            </View>
+          </HairlineCard>
+        ) : null}
       </ScrollView>
 
       <BottomSheetShell ref={restSheetRef} title="Spontaner Rest Day">
@@ -1444,6 +1627,9 @@ const styles = StyleSheet.create({
   actionsStack: {
     gap: spacing.xs,
   },
+  scheduleSection: {
+    gap: spacing.sm,
+  },
   rowsList: {
     gap: spacing.xs,
   },
@@ -1456,6 +1642,13 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
+  },
+  scheduleDateCol: {
+    minWidth: 46,
+    gap: 1,
+  },
+  monoRowLabel: {
+    ...typography.monoData,
   },
   monoRowSub: {
     ...typography.monoCaption,

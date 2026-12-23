@@ -444,15 +444,12 @@ export default function SettingsScreen() {
             <Text style={[styles.sectionTitle, { color: tokens.ink }]}>
               Akzentfarbe
             </Text>
-            <Text style={[styles.monoBadge, { color: tokens.accent.accentText }]}>
-              {hueAngle}°
-            </Text>
           </View>
 
           <View style={styles.sliderControlsRow}>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Farbton um 5 Grad verringern"
+              accessibilityLabel="Farbton verringern"
               onPress={() => setHueAngle(normalizeHueAngle(hueAngle - 5))}
               style={({ pressed }) => [
                 styles.stepperBtn,
@@ -469,7 +466,7 @@ export default function SettingsScreen() {
             <GestureDetector gesture={sliderGesture}>
               <View
                 accessibilityRole="adjustable"
-                accessibilityLabel={`Akzentfarbton ${hueAngle} Grad`}
+                accessibilityLabel="Akzentfarbton anpassen"
                 onLayout={handleSliderLayout}
                 style={styles.sliderHitArea}
               >
@@ -507,7 +504,7 @@ export default function SettingsScreen() {
 
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Farbton um 5 Grad erhöhen"
+              accessibilityLabel="Farbton erhöhen"
               onPress={() => setHueAngle(normalizeHueAngle(hueAngle + 5))}
               style={({ pressed }) => [
                 styles.stepperBtn,
@@ -531,7 +528,7 @@ export default function SettingsScreen() {
                 <Pressable
                   key={preset.hueAngle}
                   accessibilityRole="radio"
-                  accessibilityLabel={`${preset.labelDe} (${preset.hueAngle} Grad)`}
+                  accessibilityLabel={preset.labelDe}
                   accessibilityState={{ selected: isSelected }}
                   onPress={() => setHueAngle(preset.hueAngle)}
                   style={({ pressed }) => [
@@ -573,19 +570,20 @@ export default function SettingsScreen() {
                     >
                       {preset.labelDe}
                     </Text>
-                    <Text
-                      style={[
-                        styles.swatchAngle,
-                        {
-                          color: isSelected
-                            ? tokens.accent.accentText
-                            : tokens.inkMuted,
-                        },
-                      ]}
-                    >
-                      {preset.hueAngle}°
-                      {preset.isDefault ? ' · Standard' : ''}
-                    </Text>
+                    {preset.isDefault ? (
+                      <Text
+                        style={[
+                          styles.swatchAngle,
+                          {
+                            color: isSelected
+                              ? tokens.accent.accentText
+                              : tokens.inkMuted,
+                          },
+                        ]}
+                      >
+                        Standard
+                      </Text>
+                    ) : null}
                   </View>
                 </Pressable>
               );
@@ -595,7 +593,7 @@ export default function SettingsScreen() {
           <ActionButton
             variant="secondary"
             icon={RotateCcw}
-            label="Auf Kobaltblau (215°) zurücksetzen"
+            label="Auf Kobaltblau zurücksetzen"
             disabled={hueAngle === DEFAULT_HUE_ANGLE}
             onPress={resetHueAngle}
           />
@@ -844,9 +842,6 @@ const styles = StyleSheet.create({
   },
   sectionTitle: {
     ...typography.titleSm,
-  },
-  monoBadge: {
-    ...typography.monoData,
   },
   monoCaption: {
     ...typography.monoCaption,
