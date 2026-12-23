@@ -281,7 +281,7 @@ export async function createStory(
   }
   if (!author) {
     throw new Error(
-      'Bitte lege zuerst im Freunde-Tab unter „Teilen“ deinen @Handle an.',
+      'Bitte lege zuerst im Freunde-Tab unter „Freigaben“ deinen Benutzernamen an.',
     );
   }
 
