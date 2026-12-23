@@ -7,7 +7,6 @@ import type { LoadMode, SetType } from '@/db/schema';
 import type { SplitEditableField } from '@/domain/workouts/couplingState';
 import { formatRestDuration, type DetectedPr } from '@/domain/workouts/prAndVolume';
 import {
-  computePositivePriorDelta,
   formatPriorCompact,
   type PriorSetMatch,
 } from '@/domain/workouts/priorMatching';
@@ -15,7 +14,7 @@ import { MIN_TOUCH_TARGET, radii, spacing } from '@/theme/tokens';
 import { useTheme } from '@/theme/ThemeProvider';
 import { typography } from '@/theme/typography';
 
-import { PrBadge, SetTypeBadge } from './Badges';
+import { SetTypeBadge } from './Badges';
 
 export interface BilateralSetRowProps {
   setId: string;
@@ -26,7 +25,7 @@ export interface BilateralSetRowProps {
   reps: number | null;
   isCompleted: boolean;
   prior: PriorSetMatch | null;
-  prs: DetectedPr[];
+  prs?: DetectedPr[];
   resolvedRestSeconds: number;
   onCycleSetType: () => void;
   onPressRestChip: () => void;
@@ -39,6 +38,19 @@ export interface BilateralSetRowProps {
     field: SplitEditableField;
     prior: PriorSetMatch | null;
   }) => void;
+}
+
+function getWeightColumnLabel(loadMode: LoadMode): string {
+  switch (loadMode) {
+    case 'bodyweight':
+      return 'BW';
+    case 'weighted_bodyweight':
+      return '+kg';
+    case 'assisted_bodyweight':
+      return '-kg';
+    case 'external_weight':
+      return 'kg';
+  }
 }
 
 function formatInputNumber(val: number | null): string {
@@ -62,6 +74,49 @@ function parseDecimalInput(raw: string, field: SplitEditableField): number | nul
     : Math.round(num);
 }
 
+/**
+ * Column header row sharing the exact column geometry of `BilateralSetRow`
+ * so every cell aligns vertically beneath its header label.
+ */
+export function BilateralSetTableHeader({ loadMode }: { loadMode: LoadMode }) {
+  const { tokens } = useTheme();
+  return (
+    <View
+      accessibilityRole="header"
+      style={[
+        styles.headerRow,
+        { borderBottomColor: tokens.hairlineStrong },
+      ]}
+    >
+      <View style={styles.colSet}>
+        <Text style={[styles.headerText, { color: tokens.inkMuted }]} numberOfLines={1}>
+          Satz
+        </Text>
+      </View>
+      <View style={styles.colPrior}>
+        <Text style={[styles.headerText, { color: tokens.inkMuted }]} numberOfLines={1}>
+          Vorher
+        </Text>
+      </View>
+      <View style={styles.colWeight}>
+        <Text style={[styles.headerText, { color: tokens.inkMuted }]} numberOfLines={1}>
+          {getWeightColumnLabel(loadMode)}
+        </Text>
+      </View>
+      <View style={styles.colReps}>
+        <Text style={[styles.headerText, { color: tokens.inkMuted }]} numberOfLines={1}>
+          Wdh.
+        </Text>
+      </View>
+      <View style={styles.colDone}>
+        <Text style={[styles.headerText, { color: tokens.inkMuted }]} numberOfLines={1}>
+          Fertig
+        </Text>
+      </View>
+    </View>
+  );
+}
+
 export function BilateralSetRow({
   setId,
   setNumber,
@@ -71,7 +126,6 @@ export function BilateralSetRow({
   reps,
   isCompleted,
   prior,
-  prs,
   resolvedRestSeconds,
   onCycleSetType,
   onPressRestChip,
@@ -101,9 +155,6 @@ export function BilateralSetRow({
       : formatInputNumber(reps);
 
   const priorCompact = prior ? formatPriorCompact(prior, loadMode) : '—';
-  const delta = prior
-    ? computePositivePriorDelta({ weightKg, reps }, prior, loadMode)
-    : null;
 
   const handleToggle = () => {
     const next = !isCompleted;
@@ -132,11 +183,13 @@ export function BilateralSetRow({
       ]}
     >
       <View style={styles.row}>
-        <SetTypeBadge
-          setType={setType}
-          setNumber={setNumber}
-          onPress={onCycleSetType}
-        />
+        <View style={styles.colSet}>
+          <SetTypeBadge
+            setType={setType}
+            setNumber={setNumber}
+            onPress={onCycleSetType}
+          />
+        </View>
 
         <Pressable
           accessibilityRole="button"
@@ -151,6 +204,7 @@ export function BilateralSetRow({
             }
           }}
           style={({ pressed }) => [
+            styles.colPrior,
             styles.priorCell,
             { opacity: prior && pressed ? 0.75 : 1 },
           ]}
@@ -159,134 +213,132 @@ export function BilateralSetRow({
             style={[
               styles.priorText,
               {
-                color: isCompleted ? tokens.ink : tokens.inkMuted,
+                color: isCompleted ? tokens.ink : tokens.inkSecondary,
               },
             ]}
             numberOfLines={1}
           >
             {priorCompact}
           </Text>
-          {delta ? (
-            <Text
-              style={[styles.deltaText, { color: tokens.semantic.success.fg }]}
-              numberOfLines={1}
-            >
-              {delta}
-            </Text>
-          ) : null}
         </Pressable>
 
-        <TextInput
-          value={weightText}
-          keyboardType="decimal-pad"
-          placeholder={loadMode === 'bodyweight' ? 'BW' : 'kg'}
-          placeholderTextColor={tokens.inkMuted}
-          accessibilityLabel={`Satz ${setNumber} Gewicht in kg`}
-          onFocus={() => {
-            setIsWeightFocused(true);
-            setWeightDraft({
-              text: formatInputNumber(weightKg),
-              base: weightKg,
-            });
-            onFocusField?.({ setId, side: 'both', field: 'weightKg', prior });
-          }}
-          onBlur={() => {
-            setIsWeightFocused(false);
-            setWeightDraft(null);
-          }}
-          onChangeText={(txt) => {
-            if (txt.trim() === '') {
-              setWeightDraft({ text: txt, base: null });
-              onChangeField('weightKg', null);
-              return;
-            }
-            const parsed = parseDecimalInput(txt, 'weightKg');
-            setWeightDraft({
-              text: txt,
-              base: parsed !== null ? parsed : weightKg,
-            });
-            if (parsed !== null) {
-              onChangeField('weightKg', parsed);
-            }
-          }}
-          style={[
-            styles.input,
-            {
-              backgroundColor: tokens.canvas,
-              borderColor: isWeightFocused
-                ? tokens.accent.accentBorder
-                : tokens.inputBorder,
-              color: tokens.ink,
-            },
-          ]}
-        />
-
-        <TextInput
-          value={repsText}
-          keyboardType="number-pad"
-          placeholder="Wdh."
-          placeholderTextColor={tokens.inkMuted}
-          accessibilityLabel={`Satz ${setNumber} Wiederholungen`}
-          onFocus={() => {
-            setIsRepsFocused(true);
-            setRepsDraft({ text: formatInputNumber(reps), base: reps });
-            onFocusField?.({ setId, side: 'both', field: 'reps', prior });
-          }}
-          onBlur={() => {
-            setIsRepsFocused(false);
-            setRepsDraft(null);
-          }}
-          onChangeText={(txt) => {
-            if (txt.trim() === '') {
-              setRepsDraft({ text: txt, base: null });
-              onChangeField('reps', null);
-              return;
-            }
-            const parsed = parseDecimalInput(txt, 'reps');
-            setRepsDraft({
-              text: txt,
-              base: parsed !== null ? parsed : reps,
-            });
-            if (parsed !== null) {
-              onChangeField('reps', parsed);
-            }
-          }}
-          style={[
-            styles.input,
-            {
-              backgroundColor: tokens.canvas,
-              borderColor: isRepsFocused
-                ? tokens.accent.accentBorder
-                : tokens.inputBorder,
-              color: tokens.ink,
-            },
-          ]}
-        />
-
-        <Pressable
-          accessibilityRole="checkbox"
-          accessibilityState={{ checked: isCompleted }}
-          accessibilityLabel={`Satz ${setNumber} abhaken`}
-          onPress={handleToggle}
-          style={({ pressed }) => [
-            styles.checkBtn,
-            {
-              backgroundColor: isCompleted
-                ? tokens.accent.accentFill
-                : tokens.card,
-              borderColor: isCompleted
-                ? tokens.accent.accentBorder
-                : tokens.inputBorder,
-              opacity: pressed ? 0.85 : 1,
-            },
-          ]}
-        >
-          <Check
-            size={18}
-            strokeWidth={2.25}
-            color={isCompleted ? tokens.accent.onAccentText : tokens.inkMuted}
+        <View style={styles.colWeight}>
+          <TextInput
+            value={weightText}
+            keyboardType="decimal-pad"
+            placeholder={getWeightColumnLabel(loadMode)}
+            placeholderTextColor={tokens.inkMuted}
+            accessibilityLabel={`Satz ${setNumber} Gewicht in kg`}
+            onFocus={() => {
+              setIsWeightFocused(true);
+              setWeightDraft({
+                text: formatInputNumber(weightKg),
+                base: weightKg,
+              });
+              onFocusField?.({ setId, side: 'both', field: 'weightKg', prior });
+            }}
+            onBlur={() => {
+              setIsWeightFocused(false);
+              setWeightDraft(null);
+            }}
+            onChangeText={(txt) => {
+              if (txt.trim() === '') {
+                setWeightDraft({ text: txt, base: null });
+                onChangeField('weightKg', null);
+                return;
+              }
+              const parsed = parseDecimalInput(txt, 'weightKg');
+              setWeightDraft({
+                text: txt,
+                base: parsed !== null ? parsed : weightKg,
+              });
+              if (parsed !== null) {
+                onChangeField('weightKg', parsed);
+              }
+            }}
+            style={[
+              styles.input,
+              {
+                backgroundColor: tokens.canvas,
+                borderColor: isWeightFocused
+                  ? tokens.accent.accentBorder
+                  : tokens.inputBorder,
+                color: tokens.ink,
+              },
+            ]}
           />
-        </Pressable>
+        </View>
+
+        <View style={styles.colReps}>
+          <TextInput
+            value={repsText}
+            keyboardType="number-pad"
+            placeholder="Wdh."
+            placeholderTextColor={tokens.inkMuted}
+            accessibilityLabel={`Satz ${setNumber} Wiederholungen`}
+            onFocus={() => {
+              setIsRepsFocused(true);
+              setRepsDraft({ text: formatInputNumber(reps), base: reps });
+              onFocusField?.({ setId, side: 'both', field: 'reps', prior });
+            }}
+            onBlur={() => {
+              setIsRepsFocused(false);
+              setRepsDraft(null);
+            }}
+            onChangeText={(txt) => {
+              if (txt.trim() === '') {
+                setRepsDraft({ text: txt, base: null });
+                onChangeField('reps', null);
+                return;
+              }
+              const parsed = parseDecimalInput(txt, 'reps');
+              setRepsDraft({
+                text: txt,
+                base: parsed !== null ? parsed : reps,
+              });
+              if (parsed !== null) {
+                onChangeField('reps', parsed);
+              }
+            }}
+            style={[
+              styles.input,
+              {
+                backgroundColor: tokens.canvas,
+                borderColor: isRepsFocused
+                  ? tokens.accent.accentBorder
+                  : tokens.inputBorder,
+                color: tokens.ink,
+              },
+            ]}
+          />
+        </View>
+
+        <View style={styles.colDone}>
+          <Pressable
+            accessibilityRole="checkbox"
+            accessibilityState={{ checked: isCompleted }}
+            accessibilityLabel={`Satz ${setNumber} abhaken`}
+            onPress={handleToggle}
+            style={({ pressed }) => [
+              styles.checkBtn,
+              {
+                backgroundColor: isCompleted
+                  ? tokens.accent.accentFill
+                  : tokens.card,
+                borderColor: isCompleted
+                  ? tokens.accent.accentBorder
+                  : tokens.inputBorder,
+                opacity: pressed ? 0.85 : 1,
+              },
+            ]}
+          >
+            <Check
+              size={18}
+              strokeWidth={2.25}
+              color={isCompleted ? tokens.accent.onAccentText : tokens.inkMuted}
+            />
+          </Pressable>
+        </View>
       </View>
 
       <View style={styles.metaRow}>
@@ -313,16 +365,25 @@ export function BilateralSetRow({
             {formatRestDuration(resolvedRestSeconds)}
           </Text>
         </Pressable>
-
-        {prs.map((pr, idx) => (
-          <PrBadge key={`${pr.metric}-${idx}`} pr={pr} />
-        ))}
       </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
+  headerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 4,
+    paddingBottom: 6,
+    paddingTop: 2,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  headerText: {
+    ...typography.badge,
+    textAlign: 'center',
+  },
   wrapper: {
     borderTopWidth: StyleSheet.hairlineWidth,
     paddingVertical: 6,
@@ -335,20 +396,42 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
   },
-  priorCell: {
-    flex: 1,
-    minHeight: MIN_TOUCH_TARGET,
+  colSet: {
+    width: MIN_TOUCH_TARGET,
+    alignItems: 'center',
     justifyContent: 'center',
+  },
+  colPrior: {
+    flex: 1,
+    minWidth: 52,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  colWeight: {
+    width: 60,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  colReps: {
+    width: 54,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  colDone: {
+    width: MIN_TOUCH_TARGET,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  priorCell: {
+    minHeight: MIN_TOUCH_TARGET,
     paddingHorizontal: 2,
   },
   priorText: {
     ...typography.monoCaption,
-  },
-  deltaText: {
-    ...typography.monoCaption,
+    textAlign: 'center',
   },
   input: {
-    width: 62,
+    width: '100%',
     height: MIN_TOUCH_TARGET,
     paddingHorizontal: 4,
     borderRadius: radii.xs,

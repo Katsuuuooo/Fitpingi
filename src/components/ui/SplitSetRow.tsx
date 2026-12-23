@@ -1,20 +1,12 @@
 import * as Haptics from 'expo-haptics';
 import { Check, Clock } from 'lucide-react-native';
 import React, { useState } from 'react';
-import {
-  Pressable,
-  StyleSheet,
-  Text,
-  TextInput,
-  useWindowDimensions,
-  View,
-} from 'react-native';
+import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import type { LoadMode, SetType } from '@/db/schema';
 import type { SplitEditableField, SplitSide } from '@/domain/workouts/couplingState';
 import { formatRestDuration, type DetectedPr } from '@/domain/workouts/prAndVolume';
 import {
-  computePositivePriorDelta,
   formatPriorCompact,
   type PriorSetMatch,
 } from '@/domain/workouts/priorMatching';
@@ -22,7 +14,7 @@ import { MIN_TOUCH_TARGET, radii, spacing } from '@/theme/tokens';
 import { useTheme } from '@/theme/ThemeProvider';
 import { typography } from '@/theme/typography';
 
-import { LoadModeBadge, PrBadge, SetTypeBadge } from './Badges';
+import { SetTypeBadge } from './Badges';
 
 export interface SplitSideData {
   id: string;
@@ -30,7 +22,7 @@ export interface SplitSideData {
   reps: number | null;
   isCompleted: boolean;
   prior: PriorSetMatch | null;
-  prs: DetectedPr[];
+  prs?: DetectedPr[];
 }
 
 export interface SplitSetRowProps {
@@ -57,6 +49,19 @@ export interface SplitSetRowProps {
   }) => void;
 }
 
+function getWeightColumnLabel(loadMode: LoadMode): string {
+  switch (loadMode) {
+    case 'bodyweight':
+      return 'BW';
+    case 'weighted_bodyweight':
+      return '+kg';
+    case 'assisted_bodyweight':
+      return '-kg';
+    case 'external_weight':
+      return 'kg';
+  }
+}
+
 function formatInputNumber(val: number | null): string {
   if (val === null || !Number.isFinite(val)) {
     return '';
@@ -78,11 +83,62 @@ function parseDecimalInput(raw: string, field: SplitEditableField): number | nul
     : Math.round(num);
 }
 
-interface SubBlockProps {
+/**
+ * Column header row sharing the exact 6-column geometry of `SplitSetRow`
+ * (`Satz` | `L/R` | `Vorher` | `kg` | `Wdh.` | `Fertig`).
+ */
+export function SplitSetTableHeader({ loadMode }: { loadMode: LoadMode }) {
+  const { tokens } = useTheme();
+  return (
+    <View
+      accessibilityRole="header"
+      style={[
+        styles.headerRow,
+        { borderBottomColor: tokens.hairlineStrong },
+      ]}
+    >
+      <View style={styles.colSet}>
+        <Text style={[styles.headerText, { color: tokens.inkMuted }]} numberOfLines={1}>
+          Satz
+        </Text>
+      </View>
+      <View style={styles.colSide}>
+        <Text style={[styles.headerText, { color: tokens.inkMuted }]} numberOfLines={1}>
+          L/R
+        </Text>
+      </View>
+      <View style={styles.colPrior}>
+        <Text style={[styles.headerText, { color: tokens.inkMuted }]} numberOfLines={1}>
+          Vorher
+        </Text>
+      </View>
+      <View style={styles.colWeight}>
+        <Text style={[styles.headerText, { color: tokens.inkMuted }]} numberOfLines={1}>
+          {getWeightColumnLabel(loadMode)}
+        </Text>
+      </View>
+      <View style={styles.colReps}>
+        <Text style={[styles.headerText, { color: tokens.inkMuted }]} numberOfLines={1}>
+          Wdh.
+        </Text>
+      </View>
+      <View style={styles.colDone}>
+        <Text style={[styles.headerText, { color: tokens.inkMuted }]} numberOfLines={1}>
+          Fertig
+        </Text>
+      </View>
+    </View>
+  );
+}
+
+interface SubRowProps {
   side: SplitSide;
+  setNumber: number;
+  setType: SetType;
   data: SplitSideData;
   loadMode: LoadMode;
   otherSideAlreadyDone: boolean;
+  onCycleSetType: () => void;
   onCopyPrior: (side: SplitSide, prior: PriorSetMatch) => void;
   onChangeField: (
     setId: string,
@@ -93,16 +149,19 @@ interface SubBlockProps {
   onFocusField?: SplitSetRowProps['onFocusField'];
 }
 
-function SplitSubBlock({
+function SplitSideSubRow({
   side,
+  setNumber,
+  setType,
   data,
   loadMode,
   otherSideAlreadyDone,
+  onCycleSetType,
   onCopyPrior,
   onChangeField,
   onToggleSide,
   onFocusField,
-}: SubBlockProps) {
+}: SubRowProps) {
   const { tokens } = useTheme();
   const [isWeightFocused, setIsWeightFocused] = useState(false);
   const [isRepsFocused, setIsRepsFocused] = useState(false);
@@ -114,6 +173,7 @@ function SplitSubBlock({
     text: string;
     base: number | null;
   } | null>(null);
+
   const weightText =
     weightDraft !== null && weightDraft.base === data.weightKg
       ? weightDraft.text
@@ -125,13 +185,6 @@ function SplitSubBlock({
 
   const sideTag = side === 'left' ? 'L' : 'R';
   const priorCompact = data.prior ? formatPriorCompact(data.prior, loadMode) : '—';
-  const delta = data.prior
-    ? computePositivePriorDelta(
-        { weightKg: data.weightKg, reps: data.reps },
-        data.prior,
-        loadMode,
-      )
-    : null;
 
   const handleToggle = () => {
     const next = !data.isCompleted;
@@ -147,136 +200,110 @@ function SplitSubBlock({
     onToggleSide(side, data.id, next);
   };
 
-  const priorCell = (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={
-        data.prior
-          ? `Vorwert ${sideTag} übernehmen: ${priorCompact}`
-          : `Kein Vorwert für ${sideTag}`
-      }
-      disabled={!data.prior}
-      onPress={() => {
-        if (data.prior) {
-          void Haptics.selectionAsync().catch(() => undefined);
-          onCopyPrior(side, data.prior);
-        }
-      }}
-      style={({ pressed }) => [
-        styles.priorPressable,
-        {
-          backgroundColor: tokens.inset,
-          borderColor: tokens.hairlineStrong,
-          opacity: data.prior && pressed ? 0.8 : 1,
-        },
-      ]}
-    >
-      <View style={styles.priorLine1}>
-        <Text
-          style={[styles.sideMicroTag, { color: tokens.inkSecondary }]}
-          numberOfLines={1}
-          maxFontSizeMultiplier={1.2}
-        >
-          [{sideTag}]
-        </Text>
-        {delta ? (
-          <Text
-            style={[styles.deltaText, { color: tokens.semantic.success.fg }]}
-            numberOfLines={1}
-            maxFontSizeMultiplier={1.2}
-          >
-            {delta}
-          </Text>
-        ) : null}
-      </View>
-      <Text
-        style={[styles.priorValueText, { color: tokens.inkMuted }]}
-        numberOfLines={1}
-        maxFontSizeMultiplier={1.2}
-      >
-        {priorCompact}
-      </Text>
-    </Pressable>
-  );
-
-  const checkBtn = (
-    <Pressable
-      accessibilityRole="checkbox"
-      accessibilityState={{ checked: data.isCompleted }}
-      accessibilityLabel={`Seite ${sideTag} abhaken`}
-      onPress={handleToggle}
-      style={({ pressed }) => [
-        styles.checkBtn,
-        {
-          backgroundColor: data.isCompleted
-            ? tokens.accent.accentFill
-            : tokens.card,
-          borderColor: data.isCompleted
-            ? tokens.accent.accentBorder
-            : tokens.inputBorder,
-          opacity: pressed ? 0.85 : 1,
-        },
-      ]}
-    >
-      <Check
-        size={16}
-        strokeWidth={2.25}
-        color={data.isCompleted ? tokens.accent.onAccentText : tokens.inkMuted}
-      />
-      <Text
-        style={[
-          styles.checkSideText,
-          {
-            color: data.isCompleted
-              ? tokens.accent.onAccentText
-              : tokens.inkSecondary,
-          },
-        ]}
-        maxFontSizeMultiplier={1.2}
-      >
-        {sideTag}
-      </Text>
-    </Pressable>
-  );
-
   return (
     <View
       style={[
-        styles.subBlock,
+        styles.subRow,
         {
           backgroundColor: data.isCompleted
             ? tokens.accent.accentSubtleBg
-            : tokens.canvas,
-          borderColor: data.isCompleted
-            ? tokens.accent.accentBorder
-            : tokens.hairlineStrong,
+            : tokens.card,
         },
       ]}
     >
-      {/* Row 1: Prior 1-tap cell + check button */}
-      <View style={styles.subRow}>
+      {/* Satz column */}
+      <View style={styles.colSet}>
         {side === 'left' ? (
-          <>
-            {priorCell}
-            {checkBtn}
-          </>
+          <SetTypeBadge
+            setType={setType}
+            setNumber={setNumber}
+            onPress={onCycleSetType}
+          />
         ) : (
-          <>
-            {checkBtn}
-            {priorCell}
-          </>
+          <View
+            style={[
+              styles.setConnector,
+              { backgroundColor: tokens.hairlineStrong },
+            ]}
+          />
         )}
       </View>
 
-      {/* Row 2: ALWAYS left-to-right `kg | Wdh` even on `R` (DESIGN.md §6.1) */}
-      <View style={styles.subRow}>
+      {/* L/R column */}
+      <View style={styles.colSide}>
+        <View
+          style={[
+            styles.sidePill,
+            {
+              backgroundColor: data.isCompleted
+                ? tokens.accent.accentFill
+                : tokens.inset,
+              borderColor: data.isCompleted
+                ? tokens.accent.accentBorder
+                : tokens.hairlineStrong,
+            },
+          ]}
+        >
+          <Text
+            style={[
+              styles.sideText,
+              {
+                color: data.isCompleted
+                  ? tokens.accent.onAccentText
+                  : tokens.ink,
+              },
+            ]}
+            numberOfLines={1}
+          >
+            {sideTag}
+          </Text>
+        </View>
+      </View>
+
+      {/* Vorher column */}
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={
+          data.prior
+            ? `Vorwert ${sideTag} übernehmen: ${priorCompact}`
+            : `Kein Vorwert für ${sideTag}`
+        }
+        disabled={!data.prior}
+        onPress={() => {
+          if (data.prior) {
+            void Haptics.selectionAsync().catch(() => undefined);
+            onCopyPrior(side, data.prior);
+          }
+        }}
+        style={({ pressed }) => [
+          styles.colPrior,
+          styles.priorCell,
+          { opacity: data.prior && pressed ? 0.75 : 1 },
+        ]}
+      >
+        <Text
+          style={[
+            styles.priorText,
+            {
+              color: data.isCompleted ? tokens.ink : tokens.inkSecondary,
+            },
+          ]}
+          numberOfLines={1}
+          maxFontSizeMultiplier={1.2}
+        >
+          {priorCompact}
+        </Text>
+      </Pressable>
+
+      {/* kg column */}
+      <View style={styles.colWeight}>
         <TextInput
           value={weightText}
           keyboardType="decimal-pad"
-          placeholder={loadMode === 'bodyweight' ? 'BW' : 'kg'}
+          placeholder={getWeightColumnLabel(loadMode)}
           placeholderTextColor={tokens.inkMuted}
           maxFontSizeMultiplier={1.2}
-          accessibilityLabel={`Gewicht ${sideTag} in kg`}
+          accessibilityLabel={`Satz ${setNumber} Gewicht ${sideTag} in kg`}
           onFocus={() => {
             setIsWeightFocused(true);
             setWeightDraft({
@@ -312,7 +339,7 @@ function SplitSubBlock({
           style={[
             styles.input,
             {
-              backgroundColor: tokens.card,
+              backgroundColor: tokens.canvas,
               borderColor: isWeightFocused
                 ? tokens.accent.accentBorder
                 : tokens.inputBorder,
@@ -320,13 +347,17 @@ function SplitSubBlock({
             },
           ]}
         />
+      </View>
+
+      {/* Wdh. column */}
+      <View style={styles.colReps}>
         <TextInput
           value={repsText}
           keyboardType="number-pad"
           placeholder="Wdh."
           placeholderTextColor={tokens.inkMuted}
           maxFontSizeMultiplier={1.2}
-          accessibilityLabel={`Wiederholungen ${sideTag}`}
+          accessibilityLabel={`Satz ${setNumber} Wiederholungen ${sideTag}`}
           onFocus={() => {
             setIsRepsFocused(true);
             setRepsDraft({
@@ -362,7 +393,7 @@ function SplitSubBlock({
           style={[
             styles.input,
             {
-              backgroundColor: tokens.card,
+              backgroundColor: tokens.canvas,
               borderColor: isRepsFocused
                 ? tokens.accent.accentBorder
                 : tokens.inputBorder,
@@ -371,15 +402,41 @@ function SplitSubBlock({
           ]}
         />
       </View>
+
+      {/* Fertig column */}
+      <View style={styles.colDone}>
+        <Pressable
+          accessibilityRole="checkbox"
+          accessibilityState={{ checked: data.isCompleted }}
+          accessibilityLabel={`Satz ${setNumber} Seite ${sideTag} abhaken`}
+          onPress={handleToggle}
+          style={({ pressed }) => [
+            styles.checkBtn,
+            {
+              backgroundColor: data.isCompleted
+                ? tokens.accent.accentFill
+                : tokens.card,
+              borderColor: data.isCompleted
+                ? tokens.accent.accentBorder
+                : tokens.inputBorder,
+              opacity: pressed ? 0.85 : 1,
+            },
+          ]}
+        >
+          <Check
+            size={18}
+            strokeWidth={2.25}
+            color={data.isCompleted ? tokens.accent.onAccentText : tokens.inkMuted}
+          />
+        </Pressable>
+      </View>
     </View>
   );
 }
 
 /**
- * Unilateral `Links | Rechts` split set block.
- * Clean 2-column grid (`flex: 1` | `flex: 1`) on `>= 322pt` viewports;
- * automatically stacks vertically below `322pt` so every touch target stays `>= 44×44pt`.
- * Coupling mode is controlled once per exercise in the exercise header.
+ * Unilateral `Links | Rechts` split set block rendered as two strictly
+ * column-aligned sub-rows (`L` and `R`) beneath `SplitSetTableHeader`.
  */
 export function SplitSetRow({
   setNumber,
@@ -396,9 +453,7 @@ export function SplitSetRow({
   onFocusField,
 }: SplitSetRowProps) {
   const { tokens } = useTheme();
-  const { width } = useWindowDimensions();
-  const useVerticalStack = width < 322;
-  const allPrs = [...left.prs, ...right.prs];
+  const bothDone = left.isCompleted && right.isCompleted;
 
   return (
     <View
@@ -409,170 +464,154 @@ export function SplitSetRow({
         },
       ]}
     >
-      {/* Top strip: Set type + Load mode left, Rest chip right */}
-      <View style={styles.topStrip}>
-        <View style={styles.topLeft}>
-          <SetTypeBadge
-            setType={setType}
-            setNumber={setNumber}
-            onPress={onCycleSetType}
-          />
-          <LoadModeBadge loadMode={loadMode} />
-        </View>
+      <SplitSideSubRow
+        side="left"
+        setNumber={setNumber}
+        setType={setType}
+        data={left}
+        loadMode={loadMode}
+        otherSideAlreadyDone={right.isCompleted}
+        onCycleSetType={onCycleSetType}
+        onCopyPrior={onCopyPrior}
+        onChangeField={onChangeField}
+        onToggleSide={onToggleSide}
+        onFocusField={onFocusField}
+      />
 
+      <SplitSideSubRow
+        side="right"
+        setNumber={setNumber}
+        setType={setType}
+        data={right}
+        loadMode={loadMode}
+        otherSideAlreadyDone={left.isCompleted}
+        onCycleSetType={onCycleSetType}
+        onCopyPrior={onCopyPrior}
+        onChangeField={onChangeField}
+        onToggleSide={onToggleSide}
+        onFocusField={onFocusField}
+      />
+
+      <View style={styles.metaRow}>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={`Satzpause anpassen, aktuell ${formatRestDuration(resolvedRestSeconds)}`}
+          accessibilityLabel={`Satzpause ${formatRestDuration(resolvedRestSeconds)} ändern`}
           onPress={onPressRestChip}
           style={({ pressed }) => [
-            styles.restChip,
-            {
-              backgroundColor: tokens.inset,
-              borderColor: tokens.hairlineStrong,
-              opacity: pressed ? 0.8 : 1,
-            },
+            styles.restInline,
+            { opacity: pressed ? 0.75 : 1 },
           ]}
         >
-          <Clock size={12} strokeWidth={1.75} color={tokens.inkSecondary} />
-          <Text style={[styles.restChipText, { color: tokens.inkSecondary }]}>
+          <Clock
+            size={12}
+            strokeWidth={1.75}
+            color={bothDone ? tokens.ink : tokens.inkMuted}
+          />
+          <Text
+            style={[
+              styles.restText,
+              { color: bothDone ? tokens.ink : tokens.inkMuted },
+            ]}
+          >
             {formatRestDuration(resolvedRestSeconds)}
           </Text>
         </Pressable>
       </View>
-
-      {/* Main Left | Right geometry */}
-      {useVerticalStack ? (
-        <View style={styles.stackedGrid}>
-          <SplitSubBlock
-            side="left"
-            data={left}
-            loadMode={loadMode}
-            otherSideAlreadyDone={right.isCompleted}
-            onCopyPrior={onCopyPrior}
-            onChangeField={onChangeField}
-            onToggleSide={onToggleSide}
-            onFocusField={onFocusField}
-          />
-          <SplitSubBlock
-            side="right"
-            data={right}
-            loadMode={loadMode}
-            otherSideAlreadyDone={left.isCompleted}
-            onCopyPrior={onCopyPrior}
-            onChangeField={onChangeField}
-            onToggleSide={onToggleSide}
-            onFocusField={onFocusField}
-          />
-        </View>
-      ) : (
-        <View style={styles.twoColGrid}>
-          <SplitSubBlock
-            side="left"
-            data={left}
-            loadMode={loadMode}
-            otherSideAlreadyDone={right.isCompleted}
-            onCopyPrior={onCopyPrior}
-            onChangeField={onChangeField}
-            onToggleSide={onToggleSide}
-            onFocusField={onFocusField}
-          />
-          <SplitSubBlock
-            side="right"
-            data={right}
-            loadMode={loadMode}
-            otherSideAlreadyDone={left.isCompleted}
-            onCopyPrior={onCopyPrior}
-            onChangeField={onChangeField}
-            onToggleSide={onToggleSide}
-            onFocusField={onFocusField}
-          />
-        </View>
-      )}
-
-      {allPrs.length > 0 ? (
-        <View style={styles.prRow}>
-          {allPrs.slice(0, 3).map((pr, idx) => (
-            <PrBadge key={`${pr.metric}-${idx}`} pr={pr} />
-          ))}
-        </View>
-      ) : null}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  wrapper: {
-    borderTopWidth: StyleSheet.hairlineWidth,
-    paddingTop: spacing.xs,
-    paddingBottom: spacing.xs,
-    gap: 6,
-  },
-  topStrip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: spacing.xs,
-  },
-  topLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  restChip: {
-    minHeight: MIN_TOUCH_TARGET,
-    paddingHorizontal: spacing.xs,
-    borderRadius: radii.sm,
-    borderWidth: StyleSheet.hairlineWidth,
+  headerRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
+    paddingHorizontal: 4,
+    paddingBottom: 6,
+    paddingTop: 2,
+    borderBottomWidth: StyleSheet.hairlineWidth,
   },
-  restChipText: {
-    ...typography.monoCaption,
+  headerText: {
+    ...typography.badge,
+    textAlign: 'center',
   },
-  twoColGrid: {
-    flexDirection: 'row',
-    alignItems: 'stretch',
-    gap: 6,
-  },
-  stackedGrid: {
-    gap: 6,
-  },
-  subBlock: {
-    flex: 1,
-    padding: 4,
-    borderRadius: radii.sm,
-    borderWidth: 1,
+  wrapper: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingVertical: 6,
     gap: 4,
   },
   subRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-  },
-  priorPressable: {
-    flex: 1,
-    minWidth: 44,
-    height: MIN_TOUCH_TARGET,
     paddingHorizontal: 4,
+    paddingVertical: 2,
     borderRadius: radii.xs,
-    borderWidth: StyleSheet.hairlineWidth,
+  },
+  colSet: {
+    width: MIN_TOUCH_TARGET,
+    alignItems: 'center',
     justifyContent: 'center',
   },
-  priorLine1: {
-    flexDirection: 'row',
+  colSide: {
+    width: 24,
     alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 2,
+    justifyContent: 'center',
   },
-  sideMicroTag: {
-    ...typography.monoCaption,
+  colPrior: {
+    flex: 1,
+    minWidth: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  deltaText: {
-    ...typography.monoCaption,
+  colWeight: {
+    width: 56,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  priorValueText: {
+  colReps: {
+    width: 50,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  colDone: {
+    width: MIN_TOUCH_TARGET,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  setConnector: {
+    width: 1.5,
+    height: 18,
+    borderRadius: 1,
+  },
+  sidePill: {
+    width: 22,
+    height: 22,
+    borderRadius: radii.xs,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  sideText: {
+    ...typography.badge,
+    textAlign: 'center',
+  },
+  priorCell: {
+    minHeight: MIN_TOUCH_TARGET,
+    paddingHorizontal: 2,
+  },
+  priorText: {
     ...typography.monoCaption,
+    textAlign: 'center',
+  },
+  input: {
+    width: '100%',
+    height: MIN_TOUCH_TARGET,
+    paddingHorizontal: 2,
+    borderRadius: radii.xs,
+    borderWidth: 1,
+    textAlign: 'center',
+    ...typography.monoInput,
   },
   checkBtn: {
     width: MIN_TOUCH_TARGET,
@@ -581,24 +620,20 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 1,
   },
-  checkSideText: {
-    ...typography.badge,
-  },
-  input: {
-    flex: 1,
-    minWidth: MIN_TOUCH_TARGET,
-    height: MIN_TOUCH_TARGET,
-    paddingHorizontal: 2,
-    borderRadius: radii.xs,
-    borderWidth: 1,
-    textAlign: 'center',
-    ...typography.monoInput,
-  },
-  prRow: {
+  metaRow: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 6,
+    alignItems: 'center',
+    gap: spacing.xs,
+    paddingLeft: 8,
+  },
+  restInline: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    minHeight: 24,
+  },
+  restText: {
+    ...typography.monoCaption,
   },
 });

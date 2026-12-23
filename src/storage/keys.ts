@@ -35,6 +35,7 @@ export const MMKV_KEYS = {
     socialPrivacyJson: 'socialPrivacyJson',
     activeLiveShareSessionId: 'activeLiveShareSessionId',
     onboardingDoneUserIdsJson: 'onboardingDoneUserIdsJson',
+    exerciseNotesByUserJson: 'exerciseNotesByUserJson',
   },
 } as const;
 
@@ -52,6 +53,7 @@ export const TRACKING_USER_STATE_KEYS = [
   MMKV_KEYS.userState.preworkoutReminderConfigJson,
   MMKV_KEYS.userState.preworkoutNotificationIdsJson,
   MMKV_KEYS.userState.activeLiveShareSessionId,
+  MMKV_KEYS.userState.exerciseNotesByUserJson,
 ] as const;
 
 export function isThemePreference(value: unknown): value is ThemePreference {
