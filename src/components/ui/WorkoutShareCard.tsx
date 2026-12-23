@@ -1,4 +1,3 @@
-import { Flame } from 'lucide-react-native';
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
@@ -11,7 +10,6 @@ import { typography } from '@/theme/typography';
 
 export interface WorkoutShareCardProps {
   summary: SessionSummaryDetail;
-  trainingStreakDays: number;
 }
 
 const MAX_SHARED_EXERCISES = 5;
@@ -24,10 +22,7 @@ function formatVolumeDe(kg: number): string {
  * Monochrome + accent Swiss editorial workout summary card designed for
  * clean PNG capture via `react-native-view-shot`.
  */
-export function WorkoutShareCard({
-  summary,
-  trainingStreakDays,
-}: WorkoutShareCardProps) {
+export function WorkoutShareCard({ summary }: WorkoutShareCardProps) {
   const { tokens } = useTheme();
   const visibleExercises = summary.exercises.slice(0, MAX_SHARED_EXERCISES);
   const remainingCount = Math.max(
@@ -134,59 +129,7 @@ export function WorkoutShareCard({
               },
             ]}
           >
-            PRs
-          </Text>
-        </View>
-
-        <View
-          style={[
-            styles.metricCell,
-            {
-              backgroundColor:
-                trainingStreakDays > 0
-                  ? tokens.accent.accentSubtleBg
-                  : tokens.inset,
-              borderColor:
-                trainingStreakDays > 0
-                  ? tokens.accent.accentBorder
-                  : tokens.hairline,
-            },
-          ]}
-        >
-          <View style={styles.streakValueRow}>
-            <Flame
-              size={18}
-              strokeWidth={1.75}
-              color={
-                trainingStreakDays > 0
-                  ? tokens.accent.accentText
-                  : tokens.inkSecondary
-              }
-            />
-            <Text
-              style={[
-                styles.metricValue,
-                {
-                  color:
-                    trainingStreakDays > 0
-                      ? tokens.accent.accentText
-                      : tokens.inkBlack,
-                },
-              ]}
-            >
-              {trainingStreakDays}
-            </Text>
-          </View>
-          <Text
-            style={[
-              styles.metricLabel,
-              {
-                color:
-                  trainingStreakDays > 0 ? tokens.ink : tokens.inkSecondary,
-              },
-            ]}
-          >
-            Trainings-Streak
+            {summary.totalPrCount === 1 ? 'Bestleistung' : 'Bestleistungen'}
           </Text>
         </View>
       </View>
@@ -262,23 +205,16 @@ const styles = StyleSheet.create({
   },
   metricsGrid: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
     gap: spacing.xs,
   },
   metricCell: {
-    flexBasis: '48%',
-    flexGrow: 1,
+    flex: 1,
     borderWidth: StyleSheet.hairlineWidth,
     borderRadius: radii.md,
     paddingVertical: spacing.sm,
     paddingHorizontal: spacing.xs,
     alignItems: 'center',
     gap: 2,
-  },
-  streakValueRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
   },
   metricValue: {
     ...typography.monoHero,

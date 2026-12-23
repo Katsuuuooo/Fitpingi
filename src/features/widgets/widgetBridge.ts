@@ -21,7 +21,6 @@ import {
 } from '@/domain/widgets/widgetSnapshots';
 import { getActivePlanContext } from '@/features/planner/planRepo';
 import { getProfile } from '@/features/profile/profileRepo';
-import { getStreakSnapshot } from '@/features/streaks/streakRepo';
 import { getActiveSession } from '@/features/workouts/workoutRepo';
 import { getHueAngle } from '@/storage/mmkv';
 import FitpingiNutritionWidget from '@/widgets/FitpingiNutritionWidget';
@@ -159,8 +158,8 @@ export async function syncNutritionWidget(
 }
 
 /**
- * Computes today's (`04:00 Uhr`) training plan state, target muscle groups,
- * active session status, and streak, then updates the Training Widget.
+ * Computes today's training plan state, target muscle groups,
+ * and active session status, then updates the Training Widget.
  */
 export async function syncTrainingWidget(
   userId: string,
@@ -168,10 +167,9 @@ export async function syncTrainingWidget(
 ): Promise<void> {
   if (!userId) return;
   try {
-    const [activePlan, activeSession, streak] = await Promise.all([
+    const [activePlan, activeSession] = await Promise.all([
       getActivePlanContext(userId, logicalToday),
       getActiveSession(userId),
-      getStreakSnapshot(userId, logicalToday).catch(() => null),
     ]);
 
     const todayDay = activePlan
@@ -197,7 +195,6 @@ export async function syncTrainingWidget(
       nextWorkout,
       activeSessionTitle: activeSession?.title ?? null,
       targetMuscles,
-      trainingStreakDays: streak?.training.currentStreakDays ?? 0,
       hueAngle: getHueAngle(),
     });
 

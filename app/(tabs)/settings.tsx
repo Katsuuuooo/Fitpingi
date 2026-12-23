@@ -43,7 +43,8 @@ import {
   exportUserDataAsCsvZip,
   exportUserDataAsJson,
 } from '@/features/settings/exportService';
-import type { ThemePreference } from '@/storage/keys';
+import { useExerciseMediaSource } from '@/providers/exercise/useExerciseMediaSource';
+import type { ExerciseMediaSource, ThemePreference } from '@/storage/keys';
 import {
   getAiConsent,
   revokeAiConsent,
@@ -68,6 +69,11 @@ const THEME_OPTIONS: readonly SegmentedOption<ThemePreference>[] = [
   { value: 'system', label: 'System' },
   { value: 'light', label: 'Hell' },
   { value: 'dark', label: 'Dunkel' },
+];
+
+const MEDIA_SOURCE_OPTIONS: readonly SegmentedOption<ExerciseMediaSource>[] = [
+  { value: 'repdb', label: 'RepDB (Standard)' },
+  { value: 'movekit', label: 'MoveKit Preview' },
 ];
 
 function confirmAction(
@@ -137,6 +143,7 @@ export default function SettingsScreen() {
   const router = useRouter();
 
   const [sliderWidth, setSliderWidth] = useState(260);
+  const [mediaSource, setMediaSource] = useExerciseMediaSource();
   const [aiConsent, setAiConsent] = useState<AiConsentState>(() =>
     getAiConsent(),
   );
@@ -258,8 +265,8 @@ export default function SettingsScreen() {
       await logout({
         onPendingOutbox: (count) =>
           confirmAction(
-            'Ungesyncte Daten',
-            `Es befinden sich noch ${count} ungesyncte Änderung(en) auf diesem Gerät. Beim Abmelden werden lokale Nutzerdaten gelöscht. Trotzdem abmelden?`,
+            'Nicht synchronisierte Daten',
+            `${count} ${count === 1 ? 'Änderung ist' : 'Änderungen sind'} noch nicht synchronisiert. Beim Abmelden werden lokale Daten gelöscht. Trotzdem abmelden?`,
             'Trotzdem abmelden',
           ),
       });
@@ -271,7 +278,7 @@ export default function SettingsScreen() {
   const handleResetTrackingPress = async () => {
     const confirmed = await confirmAction(
       'Trainings- & Ernährungsdaten zurücksetzen',
-      'Alle Workouts, Vorlagen, Pläne, Overrides, Lebensmittel und Ernährungseinträge werden lokal und in der Cloud gelöscht. Dein Konto und deine Profilziele bleiben erhalten.',
+      'Alle Workouts, Vorlagen, Pläne, Lebensmittel und Ernährungseinträge werden gelöscht. Dein Konto und deine Profilziele bleiben erhalten.',
       'Daten zurücksetzen',
     );
     if (!confirmed) return;
@@ -285,7 +292,7 @@ export default function SettingsScreen() {
         variant: 'success',
         label: 'Tracking-Daten zurückgesetzt',
         description:
-          'Alle Tracking-Daten wurden gelöscht und deutsche Basis-Lebensmittel neu angelegt. Dein Konto und Profil bleiben erhalten.',
+          'Alle Trainings- und Ernährungsdaten wurden gelöscht. Dein Konto und Profil bleiben erhalten.',
       });
     } catch (err: unknown) {
       setFeedbackBanner({
@@ -311,7 +318,7 @@ export default function SettingsScreen() {
 
     const second = await confirmAction(
       'Wirklich endgültig löschen?',
-      'Dieser Schritt kann nicht rückgängig gemacht werden. Alle lokalen und Cloud-Daten sowie Design-Einstellungen werden vollständig entfernt.',
+      'Dieser Schritt kann nicht rückgängig gemacht werden. Alle Daten werden vollständig entfernt.',
       'Endgültig löschen',
     );
     if (!second) return;
@@ -379,7 +386,7 @@ export default function SettingsScreen() {
                 Profil & Ziele
               </Text>
               <Text style={[styles.navSubtitle, { color: tokens.inkSecondary }]}>
-                Körperdaten, Kalorien & Makroziele
+                Körperdaten, Kalorien & Makros
               </Text>
             </View>
           </View>
@@ -409,7 +416,7 @@ export default function SettingsScreen() {
                 Erinnerungen
               </Text>
               <Text style={[styles.navSubtitle, { color: tokens.inkSecondary }]}>
-                Supplements & dynamisches Preworkout
+                Supplements & Preworkout
               </Text>
             </View>
           </View>
@@ -597,6 +604,28 @@ export default function SettingsScreen() {
 
       <HairlineCard>
         <View style={styles.section}>
+          <Text style={[styles.sectionTitle, { color: tokens.ink }]}>
+            Übungsmedien
+          </Text>
+          <SegmentedSwitch
+            options={MEDIA_SOURCE_OPTIONS}
+            value={mediaSource}
+            onChange={setMediaSource}
+            accessibilityLabel="Quelle für Übungsmedien wählen"
+          />
+          <Text style={[styles.bodySm, { color: tokens.inkSecondary }]}>
+            {mediaSource === 'repdb'
+              ? 'Illustrationen im Loop (Standard).'
+              : '3D-Video-Vorschau im Loop (mit Wasserzeichen).'}
+          </Text>
+          <Text style={[styles.monoCaption, { color: tokens.inkMuted }]}>
+            Exercise data by RepDB (repdb.co)
+          </Text>
+        </View>
+      </HairlineCard>
+
+      <HairlineCard>
+        <View style={styles.section}>
           <View style={styles.sectionHeaderRow}>
             <View style={styles.titleWithIcon}>
               <Sparkles size={18} strokeWidth={1.75} color={tokens.accent.accentText} />
@@ -604,14 +633,11 @@ export default function SettingsScreen() {
                 KI-Datenschutz
               </Text>
             </View>
-            <Text style={[styles.monoCaption, { color: tokens.inkSecondary }]}>
-              store: false
-            </Text>
           </View>
           <Text style={[styles.bodySm, { color: tokens.inkSecondary }]}>
             {aiConsent.granted
-              ? `Einwilligung aktiv${aiConsent.timestampMs ? ` (seit ${formatConsentDateDe(aiConsent.timestampMs)})` : ''}. Freitext wird nur auf Abruf über die Edge Function an gemini-3.5-flash-lite gesendet und nicht gespeichert.`
-              : 'Keine aktive KI-Einwilligung. Vor dem ersten KI-Freitext-Aufruf wirst du ausdrücklich gefragt.'}
+              ? `Einwilligung aktiv${aiConsent.timestampMs ? ` (seit ${formatConsentDateDe(aiConsent.timestampMs)})` : ''}. Texte werden nur auf Abruf verarbeitet und nicht gespeichert.`
+              : 'Vor der ersten KI-Analyse wirst du um Einwilligung gebeten.'}
           </Text>
           <ActionButton
             variant="secondary"
@@ -632,7 +658,7 @@ export default function SettingsScreen() {
             </Text>
           </View>
           <Text style={[styles.bodySm, { color: tokens.inkSecondary }]}>
-            Exportiert alle aktiven Datensätze (ohne gelöschte Tombstones) als Gesamtobjekt oder als ZIP mit 5 CSV-Tabellen.
+            Exportiere deine Daten als JSON oder CSV-Archiv (ZIP).
           </Text>
           <ActionButton
             variant="secondary"
@@ -663,17 +689,14 @@ export default function SettingsScreen() {
             <Text style={[styles.sectionTitle, { color: tokens.ink }]}>
               Synchronisierung
             </Text>
-            <Text style={[styles.monoBadge, { color: tokens.inkSecondary }]}>
-              Outbox: {pendingOutboxCount}
-            </Text>
           </View>
 
           {pendingOutboxCount > 0 ? (
             <StatusBanner
               variant="warning"
               icon={AlertTriangle}
-              label="Ungesynct"
-              description={`${pendingOutboxCount} ausstehende Änderung(en) in der lokalen Warteschlange.`}
+              label="Offen"
+              description={`${pendingOutboxCount} ${pendingOutboxCount === 1 ? 'Änderung wartet' : 'Änderungen warten'} auf die Synchronisierung.`}
             />
           ) : lastSyncError ? (
             <StatusBanner
@@ -686,12 +709,12 @@ export default function SettingsScreen() {
             <StatusBanner
               variant="success"
               label="Synchronisiert"
-              description="Keine offenen Änderungen in der lokalen Outbox."
+              description="Alle Daten sind auf dem neuesten Stand."
             />
           ) : (
             <StatusBanner
               variant="info"
-              label="Supabase nicht konfiguriert"
+              label="Offline-Modus"
               description="Änderungen werden lokal gespeichert."
             />
           )}
@@ -723,10 +746,6 @@ export default function SettingsScreen() {
           <Text style={[styles.sectionTitle, { color: tokens.ink }]}>
             Daten & Konto
           </Text>
-          <Text style={[styles.bodySm, { color: tokens.inkSecondary }]}>
-            Beim Abmelden werden lokale Nutzerdaten und die Sitzung entfernt.
-            Deine Design-Einstellungen bleiben erhalten.
-          </Text>
           <ActionButton
             variant="secondary"
             icon={LogOut}
@@ -746,7 +765,7 @@ export default function SettingsScreen() {
             label={
               isResettingData
                 ? 'Setze Daten zurück…'
-                : 'Trainings- & Ernährungsdaten zurücksetzen (Account behalten)'
+                : 'Tracking-Daten zurücksetzen'
             }
             loading={isResettingData}
             disabled={isResettingData || isDeletingAccount || !isConfigured}
@@ -761,7 +780,7 @@ export default function SettingsScreen() {
             label={
               isDeletingAccount
                 ? 'Lösche Account…'
-                : 'Account & alle Daten endgültig löschen'
+                : 'Account endgültig löschen'
             }
             loading={isDeletingAccount}
             disabled={isResettingData || isDeletingAccount || !isConfigured}

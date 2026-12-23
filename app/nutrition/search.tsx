@@ -318,7 +318,7 @@ export default function NutritionSearchScreen() {
           <TextInput
             value={query}
             onChangeText={handleQueryChange}
-            placeholder="Suchen (z. B. Süßkartoffel, Quark)…"
+            placeholder="Lebensmittel suchen…"
             placeholderTextColor={tokens.inkMuted}
             autoCapitalize="none"
             autoCorrect={false}
@@ -370,7 +370,7 @@ export default function NutritionSearchScreen() {
 
       <View style={styles.listHeader}>
         <Text style={[styles.listHeaderLabel, { color: tokens.inkSecondary }]}>
-          {query.trim().length === 0 ? 'Zuletzt geloggt & Basis' : 'Suchergebnisse'}
+          {query.trim().length === 0 ? 'Zuletzt verwendet' : 'Suchergebnisse'}
         </Text>
         <Text style={[styles.monoCaption, { color: tokens.inkMuted }]}>
           {items.length}
@@ -427,15 +427,18 @@ export default function NutritionSearchScreen() {
                       : ''}
                   </Text>
                 </View>
+                <Text style={[styles.rowMacros, { color: tokens.inkMuted }]}>
+                  {formatDecimalDe(item.proteinPer100, 0)} g Protein ·{' '}
+                  {formatDecimalDe(item.carbsPer100, 0)} g Kohlenhydrate ·{' '}
+                  {formatDecimalDe(item.fatPer100, 0)} g Fett
+                </Text>
               </View>
               <View style={styles.rowRight}>
                 <Text style={[styles.monoData, { color: tokens.inkBlack }]}>
                   {Math.round(item.kcalPer100)}
                 </Text>
                 <Text style={[styles.monoCaption, { color: tokens.inkMuted }]}>
-                  {formatDecimalDe(item.proteinPer100, 0)}P·
-                  {formatDecimalDe(item.carbsPer100, 0)}K·
-                  {formatDecimalDe(item.fatPer100, 0)}F
+                  kcal
                 </Text>
               </View>
             </Pressable>
@@ -532,9 +535,9 @@ export default function NutritionSearchScreen() {
                 {previewNutrients.kcal} kcal
               </Text>
               <Text style={[styles.monoCaption, { color: tokens.inkSecondary }]}>
-                P {formatDecimalDe(previewNutrients.proteinG, 1)} g · K{' '}
-                {formatDecimalDe(previewNutrients.carbsG, 1)} g · F{' '}
-                {formatDecimalDe(previewNutrients.fatG, 1)} g
+                {formatDecimalDe(previewNutrients.proteinG, 1)} g Protein ·{' '}
+                {formatDecimalDe(previewNutrients.carbsG, 1)} g Kohlenhydrate ·{' '}
+                {formatDecimalDe(previewNutrients.fatG, 1)} g Fett
               </Text>
             </View>
           ) : null}
@@ -542,7 +545,7 @@ export default function NutritionSearchScreen() {
           <View style={styles.twoCol}>
             <View style={[styles.fieldGroup, styles.flexOne]}>
               <Text style={[styles.fieldLabel, { color: tokens.ink }]}>
-                Datum (JJJJ-MM-TT)
+                Datum
               </Text>
               <BottomSheetTextInput
                 value={logDateText}
@@ -753,7 +756,7 @@ export default function NutritionSearchScreen() {
           <View style={styles.twoCol}>
             <View style={[styles.fieldGroup, styles.flexOne]}>
               <Text style={[styles.fieldLabel, { color: tokens.ink }]}>
-                Portionsname (opt.)
+                Portionsname (optional)
               </Text>
               <BottomSheetTextInput
                 value={newServingName}
@@ -891,6 +894,9 @@ const styles = StyleSheet.create({
   rowSub: {
     ...typography.caption,
     flex: 1,
+  },
+  rowMacros: {
+    ...typography.caption,
   },
   rowRight: {
     alignItems: 'flex-end',

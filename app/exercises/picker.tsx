@@ -13,9 +13,7 @@ import {
 
 import {
   ActionButton,
-  BottomSheetShell,
-  ExerciseMediaStage,
-  LoadModeBadge,
+  ExerciseDetailSheet,
   MuscleChip,
   type BottomSheetModalHandle as BottomSheetModal,
 } from '@/components/ui';
@@ -120,7 +118,7 @@ export default function ExercisePickerScreen() {
           <TextInput
             value={query}
             onChangeText={setQuery}
-            placeholder="Suche (DE, EN, z. B. Schrägbank, KH, Row)..."
+            placeholder="Übung suchen (z. B. Bankdrücken, Rudern)"
             placeholderTextColor={tokens.inkMuted}
             returnKeyType="search"
             autoCorrect={false}
@@ -266,52 +264,41 @@ export default function ExercisePickerScreen() {
         )}
       />
 
-      <BottomSheetShell
+      <ExerciseDetailSheet
         ref={infoSheetRef}
-        title={detailItem?.nameDe ?? 'Übungsdetails'}
-      >
-        {detailItem ? (
-          <View style={styles.sheetBody}>
-            <View style={styles.sheetTags}>
-              <LoadModeBadge loadMode={detailItem.defaultLoadMode} />
-              {detailItem.primaryMuscles.map((m) => (
-                <MuscleChip key={m} label={MUSCLE_LABELS_DE[m]} selected />
-              ))}
-              {detailItem.secondaryMuscles.map((m) => (
-                <MuscleChip key={m} label={MUSCLE_LABELS_DE[m]} />
-              ))}
-            </View>
-
-            {detailItem.nameEn ? (
-              <Text style={[styles.itemMeta, { color: tokens.inkMuted }]}>
-                Originalname: {detailItem.nameEn}
-              </Text>
-            ) : null}
-
-            <ExerciseMediaStage
-              exerciseId={detailItem.id}
-              gifUrl={detailItem.gifUrl}
-              equipment={detailItem.equipment}
-              instructions={
-                detailItem.instructionsDe.length > 0
-                  ? detailItem.instructionsDe
-                  : detailItem.instructionsEn
+        exercise={
+          detailItem
+            ? {
+                id: detailItem.id,
+                catalogExerciseId:
+                  detailItem.source === 'catalog' ? detailItem.id : null,
+                nameDe: detailItem.nameDe,
+                nameEn: detailItem.nameEn,
+                equipment: detailItem.equipment,
+                defaultLoadMode: detailItem.defaultLoadMode,
+                primaryMuscles: detailItem.primaryMuscles,
+                secondaryMuscles: detailItem.secondaryMuscles,
+                gifUrl: detailItem.gifUrl,
+                instructions:
+                  detailItem.instructionsDe.length > 0
+                    ? detailItem.instructionsDe
+                    : detailItem.instructionsEn,
               }
+            : null
+        }
+        footer={
+          isSelectMode && detailItem ? (
+            <ActionButton
+              variant="primary"
+              label="Übung übernehmen"
+              onPress={() => {
+                infoSheetRef.current?.dismiss();
+                handleSelect(detailItem);
+              }}
             />
-
-            {isSelectMode ? (
-              <ActionButton
-                variant="primary"
-                label="Übung übernehmen"
-                onPress={() => {
-                  infoSheetRef.current?.dismiss();
-                  handleSelect(detailItem);
-                }}
-              />
-            ) : null}
-          </View>
-        ) : null}
-      </BottomSheetShell>
+          ) : undefined
+        }
+      />
     </View>
   );
 }

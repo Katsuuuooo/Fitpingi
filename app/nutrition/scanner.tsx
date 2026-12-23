@@ -160,7 +160,7 @@ export default function BarcodeScannerScreen() {
         // 1. Local SQLite lookup first (0 ms, offline safe, preserves verified manual edits).
         const localHit = await getFoodItemByBarcode(userId, normalized);
         if (localHit) {
-          openLogSheetForFood(localHit, `Lokal gefunden: ${normalized}`);
+          openLogSheetForFood(localHit, `Gefunden: ${normalized}`);
           return;
         }
 
@@ -181,7 +181,7 @@ export default function BarcodeScannerScreen() {
             source: 'open_food_facts',
             verificationStatus: 'verified',
           });
-          openLogSheetForFood(saved, `Via Open Food Facts geladen: ${normalized}`);
+          openLogSheetForFood(saved, `Produkt geladen: ${normalized}`);
           return;
         }
 
@@ -227,7 +227,7 @@ export default function BarcodeScannerScreen() {
         setDraftServingName('');
         setDraftServingSize('');
         setDraftMissingNotice(
-          `Kein Treffer bei Open Food Facts für ${normalized}. Bitte manuell eintragen.`,
+          `Kein Produkt für ${normalized} gefunden. Bitte manuell eintragen.`,
         );
         setDraftError(null);
         editSheetRef.current?.present();
@@ -245,7 +245,7 @@ export default function BarcodeScannerScreen() {
         setDraftMissingNotice(
           err instanceof Error
             ? err.message
-            : 'Open Food Facts nicht erreichbar. Bitte manuell eintragen.',
+            : 'Produktdatenbank nicht erreichbar. Bitte manuell eintragen.',
         );
         setDraftError(null);
         editSheetRef.current?.present();
@@ -329,7 +329,7 @@ export default function BarcodeScannerScreen() {
       carbs === null ||
       fat === null
     ) {
-      setDraftError('Bitte alle Pflicht-Nährwerte (kcal, P, K, F) eingeben.');
+      setDraftError('Bitte gib Werte für kcal, Protein, Kohlenhydrate und Fett ein.');
       return;
     }
 
@@ -350,7 +350,7 @@ export default function BarcodeScannerScreen() {
         verificationStatus: 'verified',
       });
       editSheetRef.current?.dismiss();
-      openLogSheetForFood(saved, 'Manuell gespeichert & verifiziert.');
+      openLogSheetForFood(saved, 'Manuell gespeichert.');
     } catch (err: unknown) {
       setDraftError(
         err instanceof Error ? err.message : 'Speichern fehlgeschlagen.',
@@ -405,8 +405,7 @@ export default function BarcodeScannerScreen() {
                 Kamerazugriff benötigt
               </Text>
               <Text style={[styles.bodySm, { color: tokens.inkSecondary }]}>
-                Erlaube die Kamera, um EAN/UPC-Barcodes direkt zu scannen. Du kannst
-                Barcodes alternativ auch unten manuell eingeben.
+                Erlaube die Kamera, um Barcodes direkt zu scannen.
               </Text>
               <ActionButton
                 variant="primary"
@@ -458,9 +457,6 @@ export default function BarcodeScannerScreen() {
           <View style={styles.manualSection}>
             <Text style={[styles.sectionTitle, { color: tokens.inkBlack }]}>
               Barcode manuell eingeben
-            </Text>
-            <Text style={[styles.bodySm, { color: tokens.inkSecondary }]}>
-              Führende Nullen bleiben erhalten. Prüft zuerst lokal in SQLite, danach Open Food Facts v2.
             </Text>
             <TextInput
               value={manualBarcode}
@@ -746,7 +742,7 @@ export default function BarcodeScannerScreen() {
           </View>
           <ActionButton
             variant="primary"
-            label="Verifiziert speichern & loggen"
+            label="Speichern & eintragen"
             loading={savingDraft}
             disabled={savingDraft}
             onPress={() => void handleSaveManualDraft()}

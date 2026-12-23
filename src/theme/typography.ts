@@ -5,15 +5,15 @@ export const FONT_FAMILY = {
   geistMedium: 'Geist_500Medium',
   geistSemiBold: 'Geist_600SemiBold',
   geistBold: 'Geist_700Bold',
-  monoRegular: 'GeistMono_400Regular',
-  monoMedium: 'GeistMono_500Medium',
-  monoSemiBold: 'GeistMono_600SemiBold',
+  monoRegular: 'Geist_400Regular',
+  monoMedium: 'Geist_500Medium',
+  monoSemiBold: 'Geist_600SemiBold',
 } as const;
 
 /**
  * 13 typography tokens matching DESIGN.md §4.2.
  * Static font faces are registered explicitly via `useFonts` without `fontWeight`
- * to prevent Android weight-collision synthesis. All numeric tokens use `GeistMono_*`
+ * to prevent Android weight-collision synthesis. All numeric tokens use `Geist_*`
  * with `tabular-nums`, `includeFontPadding: false`, and `textAlignVertical: 'center'`.
  */
 export const typography = {

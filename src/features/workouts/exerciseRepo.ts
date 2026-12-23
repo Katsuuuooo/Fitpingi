@@ -13,6 +13,10 @@ import {
   type SideMode,
 } from '@/db/schema';
 import { isMuscleGroup15 } from '@/domain/muscles';
+import {
+  getExercisePopularityScore,
+  rankExercises,
+} from '@/domain/workouts/exercisePopularity';
 import { enqueueOutboxItem, nextMonotonicUpdatedAt } from '@/sync/outbox';
 import { triggerBackgroundSync } from '@/sync/syncEngine';
 
@@ -30,6 +34,7 @@ export interface ExerciseListItem {
   defaultSideMode: SideMode;
   defaultCouplingMode: CouplingMode;
   gifUrl: string | null;
+  popularityScore?: number;
 }
 
 export interface ExerciseDetails extends ExerciseListItem {
@@ -176,6 +181,13 @@ export async function searchExercises(
       defaultSideMode: row.suggestedSideMode,
       defaultCouplingMode: 'both',
       gifUrl: row.gifUrl ?? null,
+      popularityScore: getExercisePopularityScore({
+        nameEn: row.nameEn,
+        nameDe: row.nameDe,
+        equipment: row.equipment,
+        primaryMuscles: parseMusclesJson(row.primaryMusclesJson),
+        source: 'catalog',
+      }),
     });
   }
 
@@ -191,26 +203,23 @@ export async function searchExercises(
         combined.push(item);
       }
     }
-    return combined.slice(0, safeLimit);
+    return rankExercises(combined, '').slice(0, safeLimit);
   }
 
-  // Pull a wider FTS window when filtering by muscle so results stay full.
-  const ftsLimit = muscleFilter ? Math.min(200, safeLimit * 3) : safeLimit;
+  // Pull a wide FTS window so popular staples are never cut off before ranking.
+  const ftsLimit = Math.min(500, Math.max(200, safeLimit * 5));
   const hits = searchExercisesFts(db, userId, trimmed, ftsLimit);
-  const results: ExerciseListItem[] = [];
+  const candidates: ExerciseListItem[] = [];
   for (const hit of hits) {
     const item =
       hit.source === 'custom'
         ? customById.get(hit.exerciseKey)
         : catalogById.get(hit.exerciseKey);
     if (item && matchesMuscleFilter(item, muscleFilter)) {
-      results.push(item);
-      if (results.length >= safeLimit) {
-        break;
-      }
+      candidates.push(item);
     }
   }
-  return results;
+  return rankExercises(candidates, trimmed).slice(0, safeLimit);
 }
 
 export async function getExerciseDetails(

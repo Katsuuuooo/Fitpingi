@@ -331,8 +331,7 @@ export default function RemindersScreen() {
               </Text>
             </View>
             <Text style={[styles.bodySm, { color: tokens.inkSecondary }]}>
-              Richtet sich automatisch nach deinem Trainingsplan und wird an Rest
-              Days, bei Verschiebungen oder erledigten Trainings stummgeschaltet.
+              Richtet sich nach deinem Trainingsplan und pausiert an Ruhetagen.
             </Text>
 
             <SegmentedSwitch
@@ -380,7 +379,7 @@ export default function RemindersScreen() {
                           },
                         ]}
                       >
-                        {minutes} Min.
+                        {minutes} Minuten
                       </Text>
                     </Pressable>
                   );
@@ -447,8 +446,7 @@ export default function RemindersScreen() {
               </Text>
             </View>
             <Text style={[styles.bodySm, { color: tokens.inkSecondary }]}>
-              Tägliche lokale Erinnerungen. In der Benachrichtigung kannst du
-              direkt auf „Genommen“ tippen, um die Einnahme für heute abzuhaken.
+              Tägliche Erinnerungen. Direkt in der Mitteilung abhakbar.
             </Text>
 
             {supplements.length === 0 ? (
@@ -628,8 +626,8 @@ export default function RemindersScreen() {
         <StatusBanner
           variant="info"
           icon={Droplets}
-          label="Trink-Erinnerungen (verschoben)"
-          description="Intelligente Trink-Erinnerungen werden aktiviert, sobald optionales Wasser-Tracking in Fitpingi ergänzt wird."
+          label="Trink-Erinnerungen"
+          description="Folgen mit dem Wasser-Tracking."
         />
       </ScrollView>
 

@@ -118,21 +118,19 @@ describe('buildTrainingWidgetSnapshot & formatTargetMusclesSummary', () => {
     expect(formatTargetMusclesSummary([])).toBeNull();
   });
 
-  it('renders planned workout with planned time, target muscles, and streak', () => {
+  it('renders planned workout with planned time and target muscles', () => {
     const props = buildTrainingWidgetSnapshot({
       logicalDate: '2026-12-21',
       todayDay: makeResolvedDay(),
       nextWorkout: null,
       activeSessionTitle: null,
       targetMuscles: ['chest', 'triceps'],
-      trainingStreakDays: 6,
     });
 
     expect(props.status).toBe('workout_planned');
     expect(props.statusLabel).toBe('18:00 Uhr');
     expect(props.title).toBe('Push A');
     expect(props.targetMusclesLabel).toBe('Brust · Trizeps');
-    expect(props.trainingStreakDays).toBe(6);
     expect(props.ctaLabel).toBe('Starten');
     expect(props.deepLinkUrl).toBe('fitpingi://(tabs)');
   });
@@ -144,7 +142,6 @@ describe('buildTrainingWidgetSnapshot & formatTargetMusclesSummary', () => {
       nextWorkout: null,
       activeSessionTitle: 'Push A',
       targetMuscles: ['chest'],
-      trainingStreakDays: 4,
     });
 
     expect(props.status).toBe('workout_in_progress');
@@ -167,7 +164,6 @@ describe('buildTrainingWidgetSnapshot & formatTargetMusclesSummary', () => {
       }),
       activeSessionTitle: null,
       targetMuscles: [],
-      trainingStreakDays: 3,
     });
 
     expect(restProps.status).toBe('rest');

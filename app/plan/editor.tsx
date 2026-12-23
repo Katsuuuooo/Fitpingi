@@ -249,7 +249,7 @@ export default function PlanEditorScreen() {
 
     setSaving(true);
     try {
-      const result = await savePlanRevision(
+      await savePlanRevision(
         userId,
         {
           name: planName,
@@ -265,7 +265,7 @@ export default function PlanEditorScreen() {
       await loadEditorData(false);
       setSuccessMessage(
         hasExistingPlan
-          ? `Revision ${result.revisionNumber} ab heute gespeichert. Vergangene Wochen bleiben unverändert.`
+          ? 'Neuer Plan ab heute aktiv. Vergangene Wochen bleiben unverändert.'
           : 'Trainingsplan gespeichert.',
       );
     } catch (error: unknown) {
@@ -472,7 +472,7 @@ export default function PlanEditorScreen() {
                     { color: tokens.semantic.error.fg },
                   ]}
                 >
-                  Bitte 24-Stunden-Format HH:MM eingeben (00:00–23:59).
+                  Bitte 24-Stunden-Format HH:MM eingeben.
                 </Text>
               ) : null}
             </View>
@@ -608,7 +608,7 @@ export default function PlanEditorScreen() {
               <ActionButton
                 variant="secondary"
                 icon={Moon}
-                label="+ Rest Day"
+                label="Rest Day hinzufügen"
                 onPress={handleAddRestSlot}
                 style={styles.flexOne}
               />
@@ -628,7 +628,7 @@ export default function PlanEditorScreen() {
               />
               {hasExistingPlan ? (
                 <Text style={[styles.hintText, { color: tokens.inkSecondary }]}>
-                  Erstellt eine neue Revision ab heute. Vergangene Wochen behalten ihren bisherigen Plan.
+                  Vergangene Wochen behalten ihren bisherigen Plan.
                 </Text>
               ) : null}
             </View>
@@ -649,7 +649,7 @@ export default function PlanEditorScreen() {
                 </Text>
               </View>
               <Text style={[styles.bodySm, { color: tokens.inkSecondary }]}>
-                Wähle 2 Tage aus der nächsten Woche aus, um Training und Pause einmalig zu tauschen.
+                Wähle zwei Tage der nächsten Woche zum Tauschen aus.
               </Text>
               <View style={styles.swapGrid}>
                 {upcomingDays.map((day) => {

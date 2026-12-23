@@ -92,7 +92,7 @@ const FitpingiNutritionWidgetLayout = (
         <VStack alignment="leading" spacing={1}>
           <Text
             modifiers={[
-              font({ size: 26, weight: 'bold', design: 'monospaced' }),
+              font({ size: 26, weight: 'bold' }),
               monospacedDigit(),
               foregroundStyle(ink),
             ]}
@@ -112,7 +112,7 @@ const FitpingiNutritionWidgetLayout = (
         ) : null}
         <Text
           modifiers={[
-            font({ size: 10, design: 'monospaced' }),
+            font({ size: 10 }),
             monospacedDigit(),
             foregroundStyle(muted),
           ]}
@@ -145,7 +145,7 @@ const FitpingiNutritionWidgetLayout = (
         </Text>
         <Text
           modifiers={[
-            font({ size: 28, weight: 'bold', design: 'monospaced' }),
+            font({ size: 28, weight: 'bold' }),
             monospacedDigit(),
             foregroundStyle(ink),
           ]}
@@ -158,7 +158,7 @@ const FitpingiNutritionWidgetLayout = (
         <Spacer />
         <Text
           modifiers={[
-            font({ size: 10, design: 'monospaced' }),
+            font({ size: 10 }),
             monospacedDigit(),
             foregroundStyle(muted),
           ]}
@@ -178,7 +178,7 @@ const FitpingiNutritionWidgetLayout = (
             <Spacer />
             <Text
               modifiers={[
-                font({ size: 11, design: 'monospaced' }),
+                font({ size: 11 }),
                 monospacedDigit(),
                 foregroundStyle(muted),
               ]}
@@ -201,7 +201,7 @@ const FitpingiNutritionWidgetLayout = (
             <Spacer />
             <Text
               modifiers={[
-                font({ size: 11, design: 'monospaced' }),
+                font({ size: 11 }),
                 monospacedDigit(),
                 foregroundStyle(muted),
               ]}
@@ -224,7 +224,7 @@ const FitpingiNutritionWidgetLayout = (
             <Spacer />
             <Text
               modifiers={[
-                font({ size: 11, design: 'monospaced' }),
+                font({ size: 11 }),
                 monospacedDigit(),
                 foregroundStyle(muted),
               ]}

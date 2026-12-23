@@ -27,7 +27,6 @@ export interface WorkoutSummaryStickerData {
   totalVolumeKg: number;
   exerciseCount: number;
   totalPrCount: number;
-  trainingStreakDays: number;
 }
 
 export interface MuscleMapStickerData {
@@ -171,11 +170,6 @@ export function parseStoryOverlayPayload(raw: unknown): StoryOverlayPayload {
         totalPrCount:
           typeof s.totalPrCount === 'number' && Number.isFinite(s.totalPrCount)
             ? Math.max(0, Math.round(s.totalPrCount))
-            : 0,
-        trainingStreakDays:
-          typeof s.trainingStreakDays === 'number' &&
-          Number.isFinite(s.trainingStreakDays)
-            ? Math.max(0, Math.round(s.trainingStreakDays))
             : 0,
       },
     };

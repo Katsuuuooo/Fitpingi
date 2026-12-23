@@ -224,7 +224,7 @@ export function BilateralSetRow({
         <TextInput
           value={repsText}
           keyboardType="number-pad"
-          placeholder="Wdh"
+          placeholder="Wdh."
           placeholderTextColor={tokens.inkMuted}
           accessibilityLabel={`Satz ${setNumber} Wiederholungen`}
           onFocus={() => {

@@ -12,13 +12,11 @@ import {
   Clock,
   Dumbbell,
   FastForward,
-  Flame,
   Moon,
   Pencil,
   Play,
   RotateCcw,
   SkipForward,
-  Target,
   Utensils,
 } from 'lucide-react-native';
 import React, { useCallback, useRef, useState } from 'react';
@@ -28,26 +26,28 @@ import {
   ActionButton,
   BottomSheetShell,
   HairlineCard,
-  SegmentedSwitch,
   StatusBanner,
   type BottomSheetModalHandle as BottomSheetModal,
 } from '@/components/ui';
 import { getCurrentLogicalDate } from '@/domain/date/logicalDate';
 import {
-  addIsoDays,
+  formatDecimalDe,
+  summarizeNutritionDay,
+  type NutritionDaySummary,
+} from '@/domain/nutrition/nutritionMath';
+import {
   diffIsoDays,
   findLatestActiveAutoShiftForUndo,
   findNextScheduledWorkout,
   formatWeekdayShortDe,
   resolveScheduledDay,
-  resolveScheduleRange,
   type ActiveAutoShiftBanner,
   type ResolvedScheduleDay,
   type ScheduledDayStatus,
 } from '@/domain/planner/scheduler';
 import type { SupplementReminder } from '@/domain/reminders/reminders';
-import type { TrainingStreakTodayStatus } from '@/domain/streaks/streaks';
 import { useAuth } from '@/features/auth/AuthProvider';
+import { listEntriesForLogicalDate } from '@/features/nutrition/nutritionRepo';
 import {
   applySpontaneousRestDay,
   getActivePlanContext,
@@ -63,10 +63,6 @@ import {
   toggleSupplementTakenToday,
 } from '@/features/reminders/reminderService';
 import {
-  getStreakSnapshot,
-  type StreakSnapshot,
-} from '@/features/streaks/streakRepo';
-import {
   getActiveSession,
   startFreeSession,
   startSessionFromTemplate,
@@ -80,13 +76,6 @@ import {
 } from '@/theme/tokens';
 import { useTheme } from '@/theme/ThemeProvider';
 import { typography } from '@/theme/typography';
-
-type PlanViewMode = 'calendar' | 'cycle';
-
-const VIEW_MODE_OPTIONS = [
-  { value: 'calendar', label: 'Kalender', accessibilityLabel: 'Kalenderansicht' },
-  { value: 'cycle', label: 'Zyklus', accessibilityLabel: 'Zyklusansicht' },
-] as const;
 
 function formatShortDateDe(iso: string): string {
   if (iso.length !== 10) {
@@ -132,23 +121,17 @@ function isRestLikeStatus(status: ScheduledDayStatus): boolean {
   );
 }
 
-function getTrainingStreakBadgeLabel(
-  status: TrainingStreakTodayStatus,
-): string {
-  switch (status) {
-    case 'rest_protected':
-      return 'Rest Day geschützt';
-    case 'completed':
-      return 'Heute erledigt';
-    case 'open':
-      return 'Heute offen';
-    case 'broken':
-      return 'Unterbrochen';
-    case 'inactive':
-    default:
-      return 'Inaktiv';
-  }
-}
+const EMPTY_NUTRITION_SUMMARY: NutritionDaySummary = {
+  kcal: 0,
+  proteinG: 0,
+  carbsG: 0,
+  fatG: 0,
+  remainingKcal: null,
+  kcalProgress: 0,
+  proteinProgress: 0,
+  carbsProgress: 0,
+  fatProgress: 0,
+};
 
 export default function TodayScreen() {
   const { tokens } = useTheme();
@@ -160,25 +143,23 @@ export default function TodayScreen() {
 
   const [logicalDate, setLogicalDate] = useState(() => getCurrentLogicalDate());
   const [profile, setProfile] = useState<ProfileRecord | null>(null);
+  const [nutritionSummary, setNutritionSummary] = useState<NutritionDaySummary>(
+    EMPTY_NUTRITION_SUMMARY,
+  );
   const [activeSession, setActiveSession] =
     useState<ActiveSessionDetail | null>(null);
   const [planData, setPlanData] = useState<ActivePlanData | null>(null);
   const [todayDay, setTodayDay] = useState<ResolvedScheduleDay | null>(null);
-  const [weekDays, setWeekDays] = useState<ResolvedScheduleDay[]>([]);
   const [nextWorkout, setNextWorkout] = useState<ResolvedScheduleDay | null>(
     null,
   );
   const [undoBanner, setUndoBanner] = useState<ActiveAutoShiftBanner | null>(
     null,
   );
-  const [streakSnapshot, setStreakSnapshot] = useState<StreakSnapshot | null>(
-    null,
-  );
   const [enabledSupplements, setEnabledSupplements] = useState<
     SupplementReminder[]
   >([]);
   const [suppTakenMap, setSuppTakenMap] = useState<Record<string, boolean>>({});
-  const [viewMode, setViewMode] = useState<PlanViewMode>('calendar');
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
@@ -188,19 +169,12 @@ export default function TodayScreen() {
       setPlanData(data);
       if (!data) {
         setTodayDay(null);
-        setWeekDays([]);
         setNextWorkout(null);
         setUndoBanner(null);
         return;
       }
       const today = resolveScheduledDay(
         currentLogicalDate,
-        data.context,
-        currentLogicalDate,
-      );
-      const week = resolveScheduleRange(
-        currentLogicalDate,
-        addIsoDays(currentLogicalDate, 6),
         data.context,
         currentLogicalDate,
       );
@@ -218,7 +192,6 @@ export default function TodayScreen() {
         : null;
 
       setTodayDay(today);
-      setWeekDays(week);
       setNextWorkout(upcoming);
       setUndoBanner(banner);
     },
@@ -234,8 +207,8 @@ export default function TodayScreen() {
       void refreshPendingOutboxCount(userId);
       if (!userId) {
         setProfile(null);
+        setNutritionSummary(EMPTY_NUTRITION_SUMMARY);
         setActiveSession(null);
-        setStreakSnapshot(null);
         applyResolvedPlan(null, todayIso);
         return;
       }
@@ -248,15 +221,22 @@ export default function TodayScreen() {
         }
       }
 
-      const [record, session, loadedPlan, streak] = await Promise.all([
+      const [record, session, loadedPlan, entries] = await Promise.all([
         getProfile(userId),
         getActiveSession(userId),
         getActivePlanContext(userId, todayIso),
-        getStreakSnapshot(userId, todayIso).catch(() => null),
+        listEntriesForLogicalDate(userId, todayIso).catch(() => []),
       ]);
       setProfile(record);
+      setNutritionSummary(
+        summarizeNutritionDay(entries, {
+          calorieTargetKcal: record?.calorieTargetKcal ?? null,
+          proteinG: record?.proteinG ?? null,
+          carbsG: record?.carbsG ?? null,
+          fatG: record?.fatG ?? null,
+        }),
+      );
       setActiveSession(session);
-      setStreakSnapshot(streak);
       applyResolvedPlan(loadedPlan, todayIso);
     },
     [applyResolvedPlan, refreshPendingOutboxCount, userId],
@@ -285,16 +265,23 @@ export default function TodayScreen() {
           } catch {
             // Keep loading even if auto-shift check fails transiently.
           }
-          const [record, session, loadedPlan, streak] = await Promise.all([
+          const [record, session, loadedPlan, entries] = await Promise.all([
             getProfile(userId),
             getActiveSession(userId),
             getActivePlanContext(userId, todayIso),
-            getStreakSnapshot(userId, todayIso).catch(() => null),
+            listEntriesForLogicalDate(userId, todayIso).catch(() => []),
           ]);
           if (active) {
             setProfile(record);
+            setNutritionSummary(
+              summarizeNutritionDay(entries, {
+                calorieTargetKcal: record?.calorieTargetKcal ?? null,
+                proteinG: record?.proteinG ?? null,
+                carbsG: record?.carbsG ?? null,
+                fatG: record?.fatG ?? null,
+              }),
+            );
             setActiveSession(session);
-            setStreakSnapshot(streak);
             applyResolvedPlan(loadedPlan, todayIso);
             void import('@/features/widgets/widgetBridge')
               .then((mod) => mod.syncAllWidgets(userId, todayIso))
@@ -399,9 +386,10 @@ export default function TodayScreen() {
       );
       await loadTodayState({ checkAutoShift: false });
       if (result) {
+        const missedCount = result.missedDates.length;
         setActionNotice(
-          result.missedDates.length > 0
-            ? `Verschiebung rückgängig gemacht (${result.missedDates.length} Tag(e) als verpasst markiert).`
+          missedCount > 0
+            ? `Verschiebung rückgängig gemacht (${missedCount} ${missedCount === 1 ? 'Tag' : 'Tage'} als verpasst markiert).`
             : 'Verschiebung rückgängig gemacht.',
         );
       }
@@ -430,7 +418,7 @@ export default function TodayScreen() {
         await loadTodayState({ checkAutoShift: false });
         setActionNotice(
           mode === 'shift_plus_one'
-            ? 'Zyklus um +1 Tag verschoben.'
+            ? 'Zyklus um 1 Tag verschoben.'
             : 'Heutiges Training übersprungen.',
         );
       } catch (error: unknown) {
@@ -449,7 +437,12 @@ export default function TodayScreen() {
   const handlePullForward = useCallback(
     async (mode: 'swap' | 'pull_forward') => {
       pullSheetRef.current?.dismiss();
-      if (!userId || !nextWorkout || !nextWorkout.templateId || nextWorkout.slotIndex === null) {
+      if (
+        !userId ||
+        !nextWorkout ||
+        !nextWorkout.templateId ||
+        nextWorkout.slotIndex === null
+      ) {
         return;
       }
       if (activeSession) {
@@ -533,18 +526,16 @@ export default function TodayScreen() {
     }
   };
 
-  const hasTargets =
-    profile?.calorieTargetKcal !== null &&
-    profile?.calorieTargetKcal !== undefined;
+  const calorieTarget = profile?.calorieTargetKcal ?? null;
+  const hasCalorieTarget = calorieTarget !== null && calorieTarget > 0;
+  const remainingKcal = nutritionSummary.remainingKcal;
+  const isOverCalories = remainingKcal !== null && remainingKcal < 0;
 
   const pullForwardDelta = nextWorkout
     ? diffIsoDays(logicalDate, nextWorkout.date)
     : 1;
   const pullForwardDeltaLabel =
     pullForwardDelta === 1 ? '1 Tag' : `${pullForwardDelta} Tage`;
-
-  const cycleSlots = planData?.currentRevision?.slots ?? [];
-  const templateNames = planData?.context.templateNames ?? {};
 
   return (
     <>
@@ -561,10 +552,8 @@ export default function TodayScreen() {
               color={tokens.accent.accentText}
             />
             <Text style={[styles.dateText, { color: tokens.ink }]}>
-              {formatWeekdayShortDe(logicalDate)}, {formatShortDateDe(logicalDate)} ({logicalDate})
-            </Text>
-            <Text style={[styles.cutoffHint, { color: tokens.inkMuted }]}>
-              04:00-Grenze
+              {formatWeekdayShortDe(logicalDate)},{' '}
+              {formatShortDateDe(logicalDate)}
             </Text>
           </View>
         </View>
@@ -574,7 +563,11 @@ export default function TodayScreen() {
             variant="warning"
             icon={AlertTriangle}
             label="Ungesynct"
-            description={`${pendingOutboxCount} lokale Änderung(en) warten auf Synchronisierung.`}
+            description={
+              pendingOutboxCount === 1
+                ? '1 lokale Änderung wartet auf Synchronisierung.'
+                : `${pendingOutboxCount} lokale Änderungen warten auf Synchronisierung.`
+            }
           />
         ) : null}
 
@@ -619,14 +612,13 @@ export default function TodayScreen() {
                     { color: tokens.semantic.warning.fg },
                   ]}
                 >
-                  Zyklus um +{undoBanner.shiftDays}{' '}
+                  Zyklus um {undoBanner.shiftDays}{' '}
                   {undoBanner.shiftDays === 1 ? 'Tag' : 'Tage'} verschoben
                 </Text>
-                <Text
-                  style={[styles.bodySm, { color: tokens.ink }]}
-                >
+                <Text style={[styles.bodySm, { color: tokens.ink }]}>
                   {formatShortDateDe(undoBanner.originDate)} bis{' '}
-                  {formatShortDateDe(undoBanner.logicalDate)} automatisch angepasst.
+                  {formatShortDateDe(undoBanner.logicalDate)} automatisch
+                  angepasst.
                 </Text>
               </View>
             </View>
@@ -668,14 +660,8 @@ export default function TodayScreen() {
               accessibilityLabel={`Training ${activeSession.title} fortsetzen`}
               onPress={() => router.push('/workout/active')}
               style={({ pressed }) => [
-                {
-                  opacity: pressed ? 0.8 : 1,
-                  minHeight: MIN_TOUCH_TARGET,
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: spacing.sm,
-                },
+                styles.resumePressable,
+                { opacity: pressed ? 0.8 : 1 },
               ]}
             >
               <View style={styles.resumeLeft}>
@@ -709,6 +695,121 @@ export default function TodayScreen() {
             </Pressable>
           </HairlineCard>
         ) : null}
+
+        <HairlineCard>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Ernährungsübersicht öffnen"
+            onPress={() => router.push('/(tabs)/nutrition')}
+            style={({ pressed }) => [
+              styles.nutritionCardBody,
+              { opacity: pressed ? 0.82 : 1 },
+            ]}
+          >
+            <View style={styles.planHeaderRow}>
+              <View style={styles.cardTitleRow}>
+                <Utensils
+                  size={18}
+                  strokeWidth={1.75}
+                  color={tokens.accent.accentText}
+                />
+                <Text style={[styles.cardTitle, { color: tokens.ink }]}>
+                  Ernährung
+                </Text>
+              </View>
+              <ChevronRight
+                size={18}
+                strokeWidth={1.75}
+                color={tokens.inkSecondary}
+              />
+            </View>
+
+            <View style={styles.calorieRow}>
+              <View style={styles.calorieHeadline}>
+                <Text
+                  style={[styles.metricValue, { color: tokens.inkBlack }]}
+                >
+                  {nutritionSummary.kcal}
+                </Text>
+                <Text
+                  style={[styles.metricLabel, { color: tokens.inkSecondary }]}
+                >
+                  {hasCalorieTarget ? `/ ${calorieTarget} kcal` : 'kcal'}
+                </Text>
+              </View>
+              {remainingKcal !== null ? (
+                <Text
+                  style={[
+                    styles.monoRowSub,
+                    {
+                      color: isOverCalories
+                        ? tokens.semantic.warning.fg
+                        : tokens.inkSecondary,
+                    },
+                  ]}
+                >
+                  {isOverCalories
+                    ? `${Math.abs(remainingKcal)} kcal drüber`
+                    : `${remainingKcal} kcal offen`}
+                </Text>
+              ) : null}
+            </View>
+
+            {hasCalorieTarget ? (
+              <View
+                style={[
+                  styles.progressTrack,
+                  { backgroundColor: tokens.inset },
+                ]}
+              >
+                <View
+                  style={[
+                    styles.progressFill,
+                    {
+                      width: `${Math.round(nutritionSummary.kcalProgress * 100)}%`,
+                      backgroundColor: isOverCalories
+                        ? tokens.semantic.warning.fg
+                        : tokens.accent.accentFill,
+                    },
+                  ]}
+                />
+              </View>
+            ) : null}
+
+            <View style={styles.macrosRow}>
+              <View style={styles.macroCell}>
+                <Text
+                  style={[styles.macroLabel, { color: tokens.inkSecondary }]}
+                >
+                  Protein
+                </Text>
+                <Text style={[styles.macroValue, { color: tokens.inkBlack }]}>
+                  {formatDecimalDe(nutritionSummary.proteinG, 0)} g
+                </Text>
+              </View>
+              <View style={styles.macroCell}>
+                <Text
+                  style={[styles.macroLabel, { color: tokens.inkSecondary }]}
+                >
+                  Kohlenhydrate
+                </Text>
+                <Text style={[styles.macroValue, { color: tokens.inkBlack }]}>
+                  {formatDecimalDe(nutritionSummary.carbsG, 0)} g
+                </Text>
+              </View>
+              <View style={styles.macroCell}>
+                <Text
+                  style={[styles.macroLabel, { color: tokens.inkSecondary }]}
+                >
+                  Fett
+                </Text>
+                <Text style={[styles.macroValue, { color: tokens.inkBlack }]}>
+                  {formatDecimalDe(nutritionSummary.fatG, 0)} g
+                </Text>
+              </View>
+            </View>
+          </Pressable>
+        </HairlineCard>
 
         <HairlineCard>
           <View style={styles.planCardBody}>
@@ -748,7 +849,7 @@ export default function TodayScreen() {
             {!planData || !todayDay ? (
               <View style={styles.emptyPlanWrap}>
                 <Text style={[styles.bodySm, { color: tokens.inkSecondary }]}>
-                  Lege einen flexiblen Zyklus aus deinen Vorlagen und Rest Days fest.
+                  Lege einen Zyklus aus deinen Vorlagen und Rest Days fest.
                 </Text>
                 <ActionButton
                   variant="primary"
@@ -932,203 +1033,6 @@ export default function TodayScreen() {
           </View>
         </HairlineCard>
 
-        {streakSnapshot ? (
-          <HairlineCard>
-            <View style={styles.streaksGrid}>
-              {(() => {
-                const t = streakSnapshot.training;
-                const badge =
-                  t.todayStatus === 'rest_protected' ||
-                  t.todayStatus === 'completed'
-                    ? {
-                        bg: tokens.semantic.success.subtleBg,
-                        border: tokens.semantic.success.border,
-                        fg: tokens.semantic.success.fg,
-                      }
-                    : t.todayStatus === 'open'
-                      ? {
-                          bg: tokens.accent.accentSubtleBg,
-                          border: tokens.accent.accentBorder,
-                          fg: tokens.accent.accentText,
-                        }
-                      : t.todayStatus === 'broken'
-                        ? {
-                            bg: tokens.semantic.warning.subtleBg,
-                            border: tokens.semantic.warning.border,
-                            fg: tokens.semantic.warning.fg,
-                          }
-                        : {
-                            bg: tokens.inset,
-                            border: tokens.hairlineStrong,
-                            fg: tokens.ink,
-                          };
-                return (
-                  <View
-                    style={[
-                      styles.streakCell,
-                      {
-                        backgroundColor: tokens.inset,
-                        borderColor: tokens.hairline,
-                      },
-                    ]}
-                  >
-                    <View style={styles.streakHeader}>
-                      <Flame
-                        size={16}
-                        strokeWidth={1.75}
-                        color={tokens.accent.accentText}
-                      />
-                      <Text
-                        style={[
-                          styles.streakTitle,
-                          { color: tokens.ink },
-                        ]}
-                      >
-                        Training
-                      </Text>
-                    </View>
-                    <View style={styles.metricBlock}>
-                      <Text
-                        style={[
-                          styles.metricValue,
-                          { color: tokens.inkBlack },
-                        ]}
-                      >
-                        {t.currentStreakDays}
-                      </Text>
-                      <Text
-                        style={[
-                          styles.metricLabel,
-                          { color: tokens.inkSecondary },
-                        ]}
-                      >
-                        {t.currentStreakDays === 1 ? 'Tag' : 'Tage'}
-                      </Text>
-                    </View>
-                    <Text
-                      style={[
-                        styles.monoRowSub,
-                        { color: tokens.inkSecondary },
-                      ]}
-                    >
-                      Best: {t.longestStreakDays}
-                    </Text>
-                    <View
-                      style={[
-                        styles.statusBadge,
-                        {
-                          alignSelf: 'flex-start',
-                          backgroundColor: badge.bg,
-                          borderColor: badge.border,
-                        },
-                      ]}
-                    >
-                      <Text
-                        style={[styles.statusBadgeText, { color: badge.fg }]}
-                      >
-                        {getTrainingStreakBadgeLabel(t.todayStatus)}
-                      </Text>
-                    </View>
-                  </View>
-                );
-              })()}
-
-              {(() => {
-                const n = streakSnapshot.nutrition;
-                const badge = n.todayLogged
-                  ? {
-                      bg: tokens.semantic.success.subtleBg,
-                      border: tokens.semantic.success.border,
-                      fg: tokens.semantic.success.fg,
-                      label: 'Heute geloggt',
-                    }
-                  : n.currentStreakDays > 0
-                    ? {
-                        bg: tokens.accent.accentSubtleBg,
-                        border: tokens.accent.accentBorder,
-                        fg: tokens.accent.accentText,
-                        label: 'Heute offen',
-                      }
-                    : {
-                        bg: tokens.inset,
-                        border: tokens.hairlineStrong,
-                        fg: tokens.ink,
-                        label: 'Noch offen',
-                      };
-                return (
-                  <View
-                    style={[
-                      styles.streakCell,
-                      {
-                        backgroundColor: tokens.inset,
-                        borderColor: tokens.hairline,
-                      },
-                    ]}
-                  >
-                    <View style={styles.streakHeader}>
-                      <Utensils
-                        size={16}
-                        strokeWidth={1.75}
-                        color={tokens.accent.accentText}
-                      />
-                      <Text
-                        style={[
-                          styles.streakTitle,
-                          { color: tokens.ink },
-                        ]}
-                      >
-                        Ernährung
-                      </Text>
-                    </View>
-                    <View style={styles.metricBlock}>
-                      <Text
-                        style={[
-                          styles.metricValue,
-                          { color: tokens.inkBlack },
-                        ]}
-                      >
-                        {n.currentStreakDays}
-                      </Text>
-                      <Text
-                        style={[
-                          styles.metricLabel,
-                          { color: tokens.inkSecondary },
-                        ]}
-                      >
-                        {n.currentStreakDays === 1 ? 'Tag' : 'Tage'}
-                      </Text>
-                    </View>
-                    <Text
-                      style={[
-                        styles.monoRowSub,
-                        { color: tokens.inkSecondary },
-                      ]}
-                    >
-                      Best: {n.longestStreakDays}
-                    </Text>
-                    <View
-                      style={[
-                        styles.statusBadge,
-                        {
-                          alignSelf: 'flex-start',
-                          backgroundColor: badge.bg,
-                          borderColor: badge.border,
-                        },
-                      ]}
-                    >
-                      <Text
-                        style={[styles.statusBadgeText, { color: badge.fg }]}
-                      >
-                        {badge.label}
-                      </Text>
-                    </View>
-                  </View>
-                );
-              })()}
-            </View>
-          </HairlineCard>
-        ) : null}
-
         {enabledSupplements.length > 0 ? (
           <HairlineCard>
             <View style={styles.suppCardBody}>
@@ -1245,235 +1149,6 @@ export default function TodayScreen() {
             </View>
           </HairlineCard>
         ) : null}
-
-        {planData ? (
-          <HairlineCard>
-            <View style={styles.scheduleSection}>
-              <SegmentedSwitch
-                options={VIEW_MODE_OPTIONS}
-                value={viewMode}
-                onChange={setViewMode}
-                shape="rounded"
-                accessibilityLabel="Planansicht umschalten"
-              />
-
-              {viewMode === 'calendar' ? (
-                <View style={styles.rowsList}>
-                  {weekDays.map((day) => {
-                    const badge = getStatusBadgeColors(day.status);
-                    const isToday = day.date === logicalDate;
-                    const label =
-                      day.slotType === 'workout'
-                        ? (day.templateName ?? 'Training')
-                        : getStatusLabel(day.status);
-                    return (
-                      <View
-                        key={day.date}
-                        style={[
-                          styles.scheduleRow,
-                          {
-                            backgroundColor: isToday
-                              ? tokens.accent.accentSubtleBg
-                              : tokens.inset,
-                            borderColor: isToday
-                              ? tokens.accent.accentBorder
-                              : tokens.hairline,
-                          },
-                        ]}
-                      >
-                        <View style={styles.scheduleDateCol}>
-                          <Text
-                            style={[
-                              styles.monoRowLabel,
-                              {
-                                color: isToday
-                                  ? tokens.accent.accentText
-                                  : tokens.ink,
-                              },
-                            ]}
-                          >
-                            {formatWeekdayShortDe(day.date)}
-                          </Text>
-                          <Text
-                            style={[
-                              styles.monoRowSub,
-                              { color: isToday ? tokens.ink : tokens.inkSecondary },
-                            ]}
-                          >
-                            {formatShortDateDe(day.date)}
-                          </Text>
-                        </View>
-                        <Text
-                          style={[
-                            styles.scheduleName,
-                            { color: tokens.inkBlack },
-                          ]}
-                          numberOfLines={1}
-                        >
-                          {label}
-                        </Text>
-                        <View
-                          style={[
-                            styles.statusBadge,
-                            {
-                              backgroundColor: badge.bg,
-                              borderColor: badge.border,
-                            },
-                          ]}
-                        >
-                          <Text
-                            style={[
-                              styles.statusBadgeText,
-                              { color: badge.fg },
-                            ]}
-                          >
-                            {getStatusLabel(day.status)}
-                          </Text>
-                        </View>
-                      </View>
-                    );
-                  })}
-                </View>
-              ) : (
-                <View style={styles.rowsList}>
-                  {cycleSlots.length === 0 ? (
-                    <Text
-                      style={[styles.bodySm, { color: tokens.inkSecondary }]}
-                    >
-                      Keine Slots in der aktuellen Revision.
-                    </Text>
-                  ) : (
-                    cycleSlots.map((slot) => {
-                      const isWorkout = slot.slotType === 'workout';
-                      const slotName = isWorkout
-                        ? (slot.templateId
-                            ? templateNames[slot.templateId] ?? 'Vorlage'
-                            : 'Vorlage')
-                        : 'Rest Day';
-                      return (
-                        <View
-                          key={slot.id}
-                          style={[
-                            styles.scheduleRow,
-                            {
-                              backgroundColor: tokens.inset,
-                              borderColor: tokens.hairline,
-                            },
-                          ]}
-                        >
-                          <Text
-                            style={[
-                              styles.monoRowLabel,
-                              { color: tokens.ink, minWidth: 52 },
-                            ]}
-                          >
-                            Tag {slot.slotIndex + 1}
-                          </Text>
-                          <Text
-                            style={[
-                              styles.scheduleName,
-                              { color: tokens.inkBlack },
-                            ]}
-                            numberOfLines={1}
-                          >
-                            {slotName}
-                          </Text>
-                          <Text
-                            style={[
-                              styles.monoRowSub,
-                              { color: tokens.inkSecondary },
-                            ]}
-                          >
-                            {isWorkout ? 'Training' : 'Pause'}
-                          </Text>
-                        </View>
-                      );
-                    })
-                  )}
-                  <ActionButton
-                    variant="secondary"
-                    icon={Pencil}
-                    label="Plan bearbeiten"
-                    onPress={() => router.push('/plan/editor')}
-                  />
-                </View>
-              )}
-            </View>
-          </HairlineCard>
-        ) : null}
-
-        <HairlineCard>
-          <View style={styles.cardHeader}>
-            <View style={styles.cardTitleRow}>
-              <Target
-                size={18}
-                strokeWidth={1.75}
-                color={tokens.accent.accentText}
-              />
-              <Text style={[styles.cardTitle, { color: tokens.ink }]}>
-                Profil & Ziele
-              </Text>
-            </View>
-            {hasTargets ? (
-              <View style={styles.targetsGrid}>
-                <View style={styles.metricBlock}>
-                  <Text style={[styles.metricValue, { color: tokens.inkBlack }]}>
-                    {profile.calorieTargetKcal}
-                  </Text>
-                  <Text style={[styles.metricLabel, { color: tokens.inkMuted }]}>
-                    kcal / Tag
-                  </Text>
-                </View>
-                <View style={styles.macroRow}>
-                  <Text
-                    style={[styles.macroItem, { color: tokens.inkSecondary }]}
-                  >
-                    P {profile.proteinG ?? '—'} g
-                  </Text>
-                  <Text
-                    style={[styles.macroItem, { color: tokens.inkSecondary }]}
-                  >
-                    K {profile.carbsG ?? '—'} g
-                  </Text>
-                  <Text
-                    style={[styles.macroItem, { color: tokens.inkSecondary }]}
-                  >
-                    F {profile.fatG ?? '—'} g
-                  </Text>
-                </View>
-              </View>
-            ) : (
-              <Text style={[styles.bodySm, { color: tokens.inkSecondary }]}>
-                Kalorien- und Makroziele wurden noch nicht festgelegt.
-              </Text>
-            )}
-          </View>
-
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Profil und Ziele öffnen"
-            onPress={() => router.push('/profile/goals')}
-            style={({ pressed }) => [
-              styles.linkRow,
-              {
-                backgroundColor: tokens.inset,
-                borderColor: tokens.hairlineStrong,
-                opacity: pressed ? 0.85 : 1,
-              },
-            ]}
-          >
-            <Text style={[styles.linkText, { color: tokens.ink }]}>
-              {hasTargets
-                ? 'Profil & Ziele bearbeiten'
-                : 'Profil & Ziele einrichten'}
-            </Text>
-            <ChevronRight
-              size={18}
-              strokeWidth={1.75}
-              color={tokens.inkSecondary}
-            />
-          </Pressable>
-        </HairlineCard>
       </ScrollView>
 
       <BottomSheetShell ref={restSheetRef} title="Spontaner Rest Day">
@@ -1497,11 +1172,14 @@ export default function TodayScreen() {
               color={tokens.accent.accentText}
             />
             <View style={styles.flexOne}>
-              <Text style={[styles.sheetOptionTitle, { color: tokens.inkBlack }]}>
+              <Text
+                style={[styles.sheetOptionTitle, { color: tokens.inkBlack }]}
+              >
                 +1 Tag schieben
               </Text>
               <Text style={[styles.bodySm, { color: tokens.inkSecondary }]}>
-                Heutiges Training und der restliche Zyklus rücken um 1 Tag nach hinten.
+                Heutiges Training und der restliche Zyklus rücken um 1 Tag nach
+                hinten.
               </Text>
             </View>
           </Pressable>
@@ -1519,17 +1197,16 @@ export default function TodayScreen() {
               },
             ]}
           >
-            <SkipForward
-              size={20}
-              strokeWidth={1.75}
-              color={tokens.ink}
-            />
+            <SkipForward size={20} strokeWidth={1.75} color={tokens.ink} />
             <View style={styles.flexOne}>
-              <Text style={[styles.sheetOptionTitle, { color: tokens.inkBlack }]}>
+              <Text
+                style={[styles.sheetOptionTitle, { color: tokens.inkBlack }]}
+              >
                 Heute überspringen
               </Text>
               <Text style={[styles.bodySm, { color: tokens.inkSecondary }]}>
-                Das heutige Training fällt aus; die folgenden Tage bleiben unverändert.
+                Das heutige Training fällt aus; die folgenden Tage bleiben
+                unverändert.
               </Text>
             </View>
           </Pressable>
@@ -1557,7 +1234,9 @@ export default function TodayScreen() {
               color={tokens.accent.accentText}
             />
             <View style={styles.flexOne}>
-              <Text style={[styles.sheetOptionTitle, { color: tokens.inkBlack }]}>
+              <Text
+                style={[styles.sheetOptionTitle, { color: tokens.inkBlack }]}
+              >
                 Mit nächstem Trainingstag tauschen
               </Text>
               <Text style={[styles.bodySm, { color: tokens.inkSecondary }]}>
@@ -1581,15 +1260,12 @@ export default function TodayScreen() {
               },
             ]}
           >
-            <FastForward
-              size={20}
-              strokeWidth={1.75}
-              color={tokens.ink}
-            />
+            <FastForward size={20} strokeWidth={1.75} color={tokens.ink} />
             <View style={styles.flexOne}>
-              <Text style={[styles.sheetOptionTitle, { color: tokens.inkBlack }]}>
-                Gesamten Zyklus um {pullForwardDeltaLabel} vorziehen (-{pullForwardDelta}{' '}
-                {pullForwardDelta === 1 ? 'Tag' : 'Tage'})
+              <Text
+                style={[styles.sheetOptionTitle, { color: tokens.inkBlack }]}
+              >
+                Gesamten Zyklus um {pullForwardDeltaLabel} vorziehen
               </Text>
               <Text style={[styles.bodySm, { color: tokens.inkSecondary }]}>
                 Alle folgenden Tage im Zyklus rücken entsprechend nach vorne.
@@ -1622,11 +1298,15 @@ const styles = StyleSheet.create({
   dateText: {
     ...typography.monoData,
   },
-  cutoffHint: {
-    ...typography.monoCaption,
-  },
   flexOne: {
     flex: 1,
+  },
+  resumePressable: {
+    minHeight: MIN_TOUCH_TARGET,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
   },
   resumeLeft: {
     flexDirection: 'row',
@@ -1664,6 +1344,43 @@ const styles = StyleSheet.create({
   },
   undoButtonText: {
     ...typography.label,
+  },
+  nutritionCardBody: {
+    gap: spacing.sm,
+  },
+  calorieRow: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    justifyContent: 'space-between',
+    gap: spacing.xs,
+  },
+  calorieHeadline: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    gap: spacing.xs,
+  },
+  progressTrack: {
+    height: 6,
+    borderRadius: 3,
+    overflow: 'hidden',
+  },
+  progressFill: {
+    height: '100%',
+    borderRadius: 3,
+  },
+  macrosRow: {
+    flexDirection: 'row',
+    gap: spacing.sm,
+  },
+  macroCell: {
+    flex: 1,
+    gap: 2,
+  },
+  macroLabel: {
+    ...typography.caption,
+  },
+  macroValue: {
+    ...typography.monoData,
   },
   planCardBody: {
     gap: spacing.md,
@@ -1727,9 +1444,6 @@ const styles = StyleSheet.create({
   actionsStack: {
     gap: spacing.xs,
   },
-  scheduleSection: {
-    gap: spacing.sm,
-  },
   rowsList: {
     gap: spacing.xs,
   },
@@ -1743,23 +1457,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: spacing.sm,
   },
-  scheduleDateCol: {
-    minWidth: 46,
-    gap: 1,
-  },
-  monoRowLabel: {
-    ...typography.monoData,
-  },
   monoRowSub: {
     ...typography.monoCaption,
   },
   scheduleName: {
     ...typography.bodySm,
     flex: 1,
-  },
-  cardHeader: {
-    gap: spacing.xs,
-    marginBottom: spacing.sm,
   },
   cardTitleRow: {
     flexDirection: 'row',
@@ -1770,42 +1473,14 @@ const styles = StyleSheet.create({
   cardTitle: {
     ...typography.titleSm,
   },
-  targetsGrid: {
-    gap: spacing.xxs,
-  },
-  metricBlock: {
-    flexDirection: 'row',
-    alignItems: 'baseline',
-    gap: spacing.xs,
-  },
   metricValue: {
     ...typography.monoHero,
   },
   metricLabel: {
     ...typography.monoCaption,
   },
-  macroRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: spacing.sm,
-  },
-  macroItem: {
-    ...typography.monoData,
-  },
   bodySm: {
     ...typography.bodySm,
-  },
-  linkRow: {
-    minHeight: MIN_TOUCH_TARGET,
-    borderWidth: 1,
-    borderRadius: radii.md,
-    paddingHorizontal: spacing.sm,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  linkText: {
-    ...typography.label,
   },
   sheetOptions: {
     gap: spacing.sm,
@@ -1821,25 +1496,6 @@ const styles = StyleSheet.create({
   },
   sheetOptionTitle: {
     ...typography.titleSm,
-  },
-  streaksGrid: {
-    flexDirection: 'row',
-    gap: spacing.xs,
-  },
-  streakCell: {
-    flex: 1,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: radii.md,
-    padding: spacing.sm,
-    gap: 4,
-  },
-  streakHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  streakTitle: {
-    ...typography.label,
   },
   suppCardBody: {
     gap: spacing.sm,

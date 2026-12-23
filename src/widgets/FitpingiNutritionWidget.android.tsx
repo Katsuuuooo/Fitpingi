@@ -97,7 +97,7 @@ const FitpingiNutritionWidgetLayout = (
         </Text>
         <Text
           color={muted}
-          style={{ fontSize: 11, fontFamily: 'monospace' }}
+          style={{ fontSize: 11 }}
         >
           {props.hasTargets
             ? `${props.consumedKcal}/${props.targetKcal} kcal`
@@ -110,7 +110,7 @@ const FitpingiNutritionWidgetLayout = (
       <Row verticalAlignment="bottom">
         <Text
           color={ink}
-          style={{ fontSize: 22, fontWeight: '700', fontFamily: 'monospace' }}
+          style={{ fontSize: 22, fontWeight: '700' }}
         >
           {headlineValue}
         </Text>

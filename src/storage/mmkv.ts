@@ -10,21 +10,27 @@ import {
 
 import { DEFAULT_HUE_ANGLE, normalizeHueAngle } from '../theme/hueEngine';
 import {
+  DEFAULT_EXERCISE_MEDIA_SOURCE,
   DEFAULT_THEME_PREFERENCE,
+  isExerciseMediaSource,
   isThemePreference,
   MMKV_KEYS,
   SECURE_STORE_KEYS,
   STORAGE_IDS,
   TRACKING_USER_STATE_KEYS,
+  type ExerciseMediaSource,
   type ThemePreference,
 } from './keys';
 
 export {
+  DEFAULT_EXERCISE_MEDIA_SOURCE,
   DEFAULT_THEME_PREFERENCE,
+  isExerciseMediaSource,
   MMKV_KEYS,
   SECURE_STORE_KEYS,
   STORAGE_IDS,
   TRACKING_USER_STATE_KEYS,
+  type ExerciseMediaSource,
   type ThemePreference,
 };
 
@@ -207,6 +213,34 @@ export function setThemePreference(preference: ThemePreference): void {
   appPrefsStorage.set(MMKV_KEYS.appPrefs.themePreference, next);
 }
 
+const exerciseMediaSourceListeners = new Set<
+  (source: ExerciseMediaSource) => void
+>();
+
+export function getExerciseMediaSource(): ExerciseMediaSource {
+  const raw = appPrefsStorage.getString(MMKV_KEYS.appPrefs.exerciseMediaSource);
+  return isExerciseMediaSource(raw) ? raw : DEFAULT_EXERCISE_MEDIA_SOURCE;
+}
+
+export function setExerciseMediaSource(source: ExerciseMediaSource): void {
+  const next: ExerciseMediaSource = isExerciseMediaSource(source)
+    ? source
+    : DEFAULT_EXERCISE_MEDIA_SOURCE;
+  appPrefsStorage.set(MMKV_KEYS.appPrefs.exerciseMediaSource, next);
+  for (const listener of exerciseMediaSourceListeners) {
+    listener(next);
+  }
+}
+
+export function subscribeExerciseMediaSource(
+  listener: (source: ExerciseMediaSource) => void,
+): () => void {
+  exerciseMediaSourceListeners.add(listener);
+  return () => {
+    exerciseMediaSourceListeners.delete(listener);
+  };
+}
+
 function clearAuthStorage(): void {
   // Mark any in-flight initAuthStorage() as stale so it clears its instance before resolving.
   authClearGeneration += 1;
@@ -245,6 +279,9 @@ export function clearAllStoresOnDelete(): void {
   appPrefsStorage.clearAll();
   userStateStorage.clearAll();
   clearAuthStorage();
+  for (const listener of exerciseMediaSourceListeners) {
+    listener(DEFAULT_EXERCISE_MEDIA_SOURCE);
+  }
 }
 
 export interface AiConsentState {

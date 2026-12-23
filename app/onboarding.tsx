@@ -350,9 +350,8 @@ export default function OnboardingScreen() {
                   Willkommen bei Fitpingi
                 </Text>
                 <Text style={[styles.subtitle, { color: tokens.inkSecondary }]}>
-                  Lass uns in 30 Sekunden dein Kalorien- und Makroziel
-                  berechnen. Du kannst diesen Schritt jederzeit überspringen und
-                  später unter Profil & Ziele ändern.
+                  Berechne kurz dein Kalorien- und Makroziel. Du kannst den
+                  Schritt jederzeit überspringen.
                 </Text>
               </View>
 
@@ -522,8 +521,7 @@ export default function OnboardingScreen() {
                   Dein Kalorien- & Makroziel
                 </Text>
                 <Text style={[styles.subtitle, { color: tokens.inkSecondary }]}>
-                  Wähle dein Ziel oder trage direkt deine gewünschte
-                  Tageskalorienmenge ein.
+                  Wähle dein Ziel oder gib deine Tageskalorien direkt ein.
                 </Text>
               </View>
 
@@ -580,8 +578,8 @@ export default function OnboardingScreen() {
                       </Text>
                     ) : (
                       <Text style={[styles.helperText, { color: tokens.inkSecondary }]}>
-                        Tipp: Ohne vollständige Körperdaten aus Schritt 1 kannst
-                        du hier direkt dein Kalorienziel eintragen.
+                        Ohne Körperdaten kannst du dein Kalorienziel direkt hier
+                        eintragen.
                       </Text>
                     )}
                   </View>
@@ -617,8 +615,8 @@ export default function OnboardingScreen() {
                           { color: tokens.accent.accentText },
                         ]}
                       >
-                        P {effectiveMacros.protein_g} g · K{' '}
-                        {effectiveMacros.carbs_g} g · F{' '}
+                        Protein {effectiveMacros.protein_g} g · Kohlenhydrate{' '}
+                        {effectiveMacros.carbs_g} g · Fett{' '}
                         {effectiveMacros.fat_g} g
                       </Text>
                     </View>
@@ -657,9 +655,7 @@ export default function OnboardingScreen() {
                   Alles startklar
                 </Text>
                 <Text style={[styles.subtitle, { color: tokens.inkSecondary }]}>
-                  Deine Ziele sind lokal gespeichert und werden im Hintergrund
-                  synchronisiert. Du kannst jetzt loslegen oder noch deinen
-                  Trainingsplan einrichten.
+                  Deine Ziele sind gespeichert. Du kannst direkt starten.
                 </Text>
               </View>
 

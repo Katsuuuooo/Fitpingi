@@ -34,7 +34,6 @@ import {
   type WorkoutSummaryStickerData,
 } from '@/domain/social/storiesDomain';
 import { getProfile } from '@/features/profile/profileRepo';
-import { getStreakSnapshot } from '@/features/streaks/streakRepo';
 import {
   getSessionSummary,
   listRecentCompletedSessions,
@@ -517,9 +516,8 @@ export async function buildWorkoutAndMuscleStickersForSession(
   workoutSticker: WorkoutSummaryStickerData | null;
   muscleSticker: MuscleMapStickerData | null;
 }> {
-  const [summary, streak, seRows] = await Promise.all([
+  const [summary, seRows] = await Promise.all([
     getSessionSummary(userId, sessionId),
-    getStreakSnapshot(userId),
     db
       .select({
         catalogExerciseId: sessionExercises.catalogExerciseId,
@@ -548,7 +546,6 @@ export async function buildWorkoutAndMuscleStickersForSession(
     totalVolumeKg: summary.totalVolumeKg,
     exerciseCount: summary.exerciseCount,
     totalPrCount: summary.totalPrCount,
-    trainingStreakDays: streak.training.currentStreakDays,
   };
 
   const catalogIds = seRows

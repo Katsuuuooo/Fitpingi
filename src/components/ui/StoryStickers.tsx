@@ -1,7 +1,6 @@
-import { Flame } from 'lucide-react-native';
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import Svg, { Circle, G, Rect } from 'react-native-svg';
+import Svg, { Circle } from 'react-native-svg';
 
 import { MUSCLE_LABELS_DE, type MuscleGroup15 } from '@/domain/muscles';
 import {
@@ -16,84 +15,7 @@ import { radii, spacing } from '@/theme/tokens';
 import { useTheme } from '@/theme/ThemeProvider';
 import { typography } from '@/theme/typography';
 
-function MuscleSilhouette({
-  primarySet,
-  secondarySet,
-  baseFill,
-  primaryFill,
-  secondaryFill,
-  outlineStroke,
-}: {
-  primarySet: ReadonlySet<MuscleGroup15>;
-  secondarySet: ReadonlySet<MuscleGroup15>;
-  baseFill: string;
-  primaryFill: string;
-  secondaryFill: string;
-  outlineStroke: string;
-}) {
-  const fillFor = (m: MuscleGroup15) => {
-    if (primarySet.has(m)) return primaryFill;
-    if (secondarySet.has(m)) return secondaryFill;
-    return baseFill;
-  };
-
-  return (
-    <Svg width={212} height={156} viewBox="0 0 212 156">
-      {/* FRONT FIGURE (left half: x 0..100) */}
-      <G>
-        <Circle cx={50} cy={14} r={9} fill={baseFill} stroke={outlineStroke} strokeWidth={1} />
-        {/* Side & Front Delts */}
-        <Rect x={24} y={27} width={9} height={13} rx={4} fill={fillFor('side_delts')} />
-        <Rect x={67} y={27} width={9} height={13} rx={4} fill={fillFor('side_delts')} />
-        <Rect x={31} y={27} width={8} height={12} rx={3} fill={fillFor('front_delts')} />
-        <Rect x={61} y={27} width={8} height={12} rx={3} fill={fillFor('front_delts')} />
-        {/* Chest */}
-        <Rect x={38} y={28} width={24} height={16} rx={4} fill={fillFor('chest')} />
-        {/* Biceps & Forearms */}
-        <Rect x={24} y={42} width={8} height={18} rx={3} fill={fillFor('biceps')} />
-        <Rect x={68} y={42} width={8} height={18} rx={3} fill={fillFor('biceps')} />
-        <Rect x={23} y={62} width={8} height={18} rx={3} fill={fillFor('forearms')} />
-        <Rect x={69} y={62} width={8} height={18} rx={3} fill={fillFor('forearms')} />
-        {/* Abs */}
-        <Rect x={40} y={46} width={20} height={28} rx={4} fill={fillFor('abs')} />
-        {/* Quads */}
-        <Rect x={36} y={77} width={12} height={36} rx={5} fill={fillFor('quads')} />
-        <Rect x={52} y={77} width={12} height={36} rx={5} fill={fillFor('quads')} />
-        {/* Calves (front lower legs) */}
-        <Rect x={37} y={116} width={10} height={30} rx={4} fill={fillFor('calves')} />
-        <Rect x={53} y={116} width={10} height={30} rx={4} fill={fillFor('calves')} />
-      </G>
-
-      {/* BACK FIGURE (right half: x 112..212) */}
-      <G>
-        <Circle cx={162} cy={14} r={9} fill={baseFill} stroke={outlineStroke} strokeWidth={1} />
-        {/* Rear Delts */}
-        <Rect x={136} y={27} width={10} height={12} rx={4} fill={fillFor('rear_delts')} />
-        <Rect x={178} y={27} width={10} height={12} rx={4} fill={fillFor('rear_delts')} />
-        {/* Upper Back */}
-        <Rect x={148} y={26} width={28} height={16} rx={4} fill={fillFor('upper_back')} />
-        {/* Lats */}
-        <Rect x={145} y={43} width={12} height={18} rx={3} fill={fillFor('lats')} />
-        <Rect x={167} y={43} width={12} height={18} rx={3} fill={fillFor('lats')} />
-        {/* Lower Back */}
-        <Rect x={155} y={55} width={14} height={16} rx={3} fill={fillFor('lower_back')} />
-        {/* Triceps & Forearms */}
-        <Rect x={136} y={41} width={8} height={19} rx={3} fill={fillFor('triceps')} />
-        <Rect x={180} y={41} width={8} height={19} rx={3} fill={fillFor('triceps')} />
-        <Rect x={135} y={62} width={8} height={18} rx={3} fill={fillFor('forearms')} />
-        <Rect x={181} y={62} width={8} height={18} rx={3} fill={fillFor('forearms')} />
-        {/* Glutes */}
-        <Rect x={147} y={73} width={30} height={16} rx={6} fill={fillFor('glutes')} />
-        {/* Hamstrings */}
-        <Rect x={148} y={91} width={12} height={24} rx={4} fill={fillFor('hamstrings')} />
-        <Rect x={164} y={91} width={12} height={24} rx={4} fill={fillFor('hamstrings')} />
-        {/* Calves */}
-        <Rect x={149} y={118} width={10} height={28} rx={4} fill={fillFor('calves')} />
-        <Rect x={165} y={118} width={10} height={28} rx={4} fill={fillFor('calves')} />
-      </G>
-    </Svg>
-  );
-}
+import { MuscleSilhouette } from './MuscleHeatmap';
 
 export function MuscleMapSticker({ data }: { data: MuscleMapStickerData }) {
   const { tokens } = useTheme();
@@ -224,8 +146,8 @@ export function MacroRingSticker({ data }: { data: MacroRingStickerData }) {
             {data.targetKcal ? `von ${data.targetKcal} kcal` : 'kcal geloggt'}
           </Text>
           <View style={styles.macroLine}>
-            <Text style={[styles.monoData, { color: tokens.ink }]}>
-              P {data.proteinG}g · K {data.carbsG}g · F {data.fatG}g
+            <Text style={[styles.monoCaption, { color: tokens.ink }]}>
+              Protein {data.proteinG} g · Kohlenhydrate {data.carbsG} g · Fett {data.fatG} g
             </Text>
           </View>
         </View>
@@ -291,16 +213,11 @@ export function WorkoutSummarySticker({
             { backgroundColor: tokens.accent.accentSubtleBg },
           ]}
         >
-          <View style={styles.streakInline}>
-            <Flame size={14} strokeWidth={2} color={tokens.accent.accentText} />
-            <Text style={[styles.monoData, { color: tokens.accent.accentText }]}>
-              {data.trainingStreakDays > 0
-                ? `${data.trainingStreakDays}T`
-                : `${data.totalPrCount} PR`}
-            </Text>
-          </View>
+          <Text style={[styles.monoData, { color: tokens.accent.accentText }]}>
+            {data.totalPrCount}
+          </Text>
           <Text style={[styles.caption, { color: tokens.ink }]}>
-            {data.trainingStreakDays > 0 ? 'Streak' : 'PRs'}
+            {data.totalPrCount === 1 ? 'Bestleistung' : 'Bestleistungen'}
           </Text>
         </View>
       </View>
@@ -404,11 +321,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.xs,
     alignItems: 'center',
     gap: 2,
-  },
-  streakInline: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
   },
   monoHero: {
     ...typography.monoHero,

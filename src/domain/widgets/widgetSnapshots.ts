@@ -66,7 +66,6 @@ export interface TrainingWidgetProps {
   subtitle: string;
   plannedTimeLocal: string | null;
   targetMusclesLabel: string | null;
-  trainingStreakDays: number;
   ctaLabel: string;
   deepLinkUrl: string;
   accentLightHex: string;
@@ -109,7 +108,6 @@ export interface BuildTrainingWidgetInput {
   nextWorkout: ResolvedScheduleDay | null;
   activeSessionTitle: string | null;
   targetMuscles: readonly string[];
-  trainingStreakDays: number;
   hueAngle?: number;
 }
 
@@ -246,7 +244,6 @@ export function createEmptyTrainingWidgetProps(
     subtitle: 'Melde dich an, um deinen Trainingsplan zu sehen.',
     plannedTimeLocal: null,
     targetMusclesLabel: null,
-    trainingStreakDays: 0,
     ctaLabel: 'Öffnen',
     deepLinkUrl: 'fitpingi://(tabs)',
     accentLightHex,
@@ -323,7 +320,6 @@ export function buildTrainingWidgetSnapshot(
 ): TrainingWidgetProps {
   const { accentLightHex, accentDarkHex } = resolveAccentPair(input.hueAngle);
   const dateLabel = formatShortDateDe(input.logicalDate);
-  const streak = Math.max(0, Math.floor(input.trainingStreakDays));
   const musclesLabel = formatTargetMusclesSummary(input.targetMuscles);
 
   if (input.activeSessionTitle) {
@@ -336,7 +332,6 @@ export function buildTrainingWidgetSnapshot(
       subtitle: musclesLabel ?? 'Aktive Session fortsetzen',
       plannedTimeLocal: input.todayDay?.plannedTimeLocal ?? null,
       targetMusclesLabel: musclesLabel,
-      trainingStreakDays: streak,
       ctaLabel: 'Fortsetzen',
       deepLinkUrl: 'fitpingi://workout/active',
       accentLightHex,
@@ -355,7 +350,6 @@ export function buildTrainingWidgetSnapshot(
       subtitle: 'Erstelle deinen Zyklus oder starte ein freies Training.',
       plannedTimeLocal: null,
       targetMusclesLabel: null,
-      trainingStreakDays: streak,
       ctaLabel: 'Plan öffnen',
       deepLinkUrl: 'fitpingi://(tabs)',
       accentLightHex,
@@ -376,7 +370,6 @@ export function buildTrainingWidgetSnapshot(
       subtitle: musclesLabel ?? 'Bereit zum Start',
       plannedTimeLocal: day.plannedTimeLocal,
       targetMusclesLabel: musclesLabel,
-      trainingStreakDays: streak,
       ctaLabel: 'Starten',
       deepLinkUrl: 'fitpingi://(tabs)',
       accentLightHex,
@@ -391,13 +384,9 @@ export function buildTrainingWidgetSnapshot(
       status: 'workout_completed',
       statusLabel: 'Erledigt',
       title: day.templateName ?? 'Training abgeschlossen',
-      subtitle:
-        streak > 0
-          ? `Streak: ${streak} ${streak === 1 ? 'Tag' : 'Tage'}`
-          : 'Stark durchgezogen.',
+      subtitle: 'Stark durchgezogen.',
       plannedTimeLocal: day.plannedTimeLocal,
       targetMusclesLabel: musclesLabel,
-      trainingStreakDays: streak,
       ctaLabel: 'Ansehen',
       deepLinkUrl: 'fitpingi://(tabs)',
       accentLightHex,
@@ -419,7 +408,6 @@ export function buildTrainingWidgetSnapshot(
     subtitle: nextLabel,
     plannedTimeLocal: null,
     targetMusclesLabel: null,
-    trainingStreakDays: streak,
     ctaLabel: 'Plan öffnen',
     deepLinkUrl: 'fitpingi://(tabs)',
     accentLightHex,

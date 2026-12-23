@@ -72,16 +72,16 @@ export default function LoginScreen() {
               Fitpingi
             </Text>
             <Text style={[styles.subtitle, { color: tokens.inkSecondary }]}>
-              Melde dich einmal online mit deinem bestehenden Konto an. Danach
-              funktioniert die App dauerhaft offline.
+              Melde dich einmal online mit deinem Konto an. Danach funktioniert
+              die App auch offline.
             </Text>
           </View>
 
           {!isConfigured ? (
             <StatusBanner
               variant="warning"
-              label="Supabase nicht konfiguriert"
-              description="Hinterlege EXPO_PUBLIC_SUPABASE_URL und EXPO_PUBLIC_SUPABASE_ANON_KEY in deiner lokalen .env-Datei, um dich anzumelden."
+              label="Verbindung nicht konfiguriert"
+              description="Es fehlen die Zugangsdaten für die Anmeldung in der .env-Datei."
             />
           ) : null}
 
@@ -195,8 +195,7 @@ export default function LoginScreen() {
           </HairlineCard>
 
           <Text style={[styles.footnote, { color: tokens.inkMuted }]}>
-            Privat-App ohne Selbstregistrierung. Konten werden direkt im
-            Supabase-Projekt angelegt.
+            Privat-App ohne Selbstregistrierung.
           </Text>
         </View>
       </ScrollView>

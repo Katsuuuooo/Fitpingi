@@ -1,11 +1,9 @@
 import { useFocusEffect, useRouter } from 'expo-router';
 import {
-  ChevronRight,
   Clock,
   Dumbbell,
   Play,
   Plus,
-  Search,
 } from 'lucide-react-native';
 import React, { useCallback, useRef, useState } from 'react';
 import {
@@ -45,6 +43,10 @@ import {
 import { MIN_TOUCH_TARGET, radii, SCREEN_MARGIN, spacing } from '@/theme/tokens';
 import { useTheme } from '@/theme/ThemeProvider';
 import { typography } from '@/theme/typography';
+
+function formatExerciseCount(count: number): string {
+  return count === 1 ? '1 Übung' : `${count} Übungen`;
+}
 
 export default function WorkoutTabScreen() {
   const { tokens } = useTheme();
@@ -156,9 +158,6 @@ export default function WorkoutTabScreen() {
       >
         <View style={styles.header}>
           <Text style={[styles.title, { color: tokens.inkBlack }]}>Training</Text>
-          <Text style={[styles.subtitle, { color: tokens.inkSecondary }]}>
-            Vorlagen, freies Training und Offline-Übungskatalog.
-          </Text>
         </View>
 
         {activeSession ? (
@@ -168,7 +167,7 @@ export default function WorkoutTabScreen() {
                 variant="accent"
                 icon={Dumbbell}
                 label="Aktive Session läuft"
-                description={`${activeSession.title} · ${activeSession.exercises.length} Übung(en)`}
+                description={`${activeSession.title} · ${formatExerciseCount(activeSession.exercises.length)}`}
               />
               <ActionButton
                 variant="primary"
@@ -185,32 +184,6 @@ export default function WorkoutTabScreen() {
             onPress={() => void handleStartFree()}
           />
         )}
-
-        {/* Exercise catalog quick entry */}
-        <HairlineCard padding="compact">
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Übungskatalog durchsuchen"
-            onPress={() => router.push('/exercises/picker')}
-            style={({ pressed }) => [
-              styles.linkRow,
-              { opacity: pressed ? 0.75 : 1 },
-            ]}
-          >
-            <View style={styles.linkLeft}>
-              <Search size={18} strokeWidth={1.75} color={tokens.ink} />
-              <View>
-                <Text style={[styles.rowTitle, { color: tokens.ink }]}>
-                  Übungskatalog & eigene Übungen
-                </Text>
-                <Text style={[styles.caption, { color: tokens.inkMuted }]}>
-                  Offline-Volltextsuche (DE / EN) · 15 Muskelgruppen
-                </Text>
-              </View>
-            </View>
-            <ChevronRight size={18} strokeWidth={1.75} color={tokens.inkMuted} />
-          </Pressable>
-        </HairlineCard>
 
         {/* Templates section */}
         <View style={styles.section}>
@@ -263,7 +236,7 @@ export default function WorkoutTabScreen() {
                         {tpl.name}
                       </Text>
                       <Text style={[styles.monoMeta, { color: tokens.inkMuted }]}>
-                        {tpl.exerciseCount} Übungen
+                        {formatExerciseCount(tpl.exerciseCount)}
                       </Text>
                       {tpl.muscleTags.length > 0 ? (
                         <View style={styles.tagRow}>
@@ -342,7 +315,7 @@ export default function WorkoutTabScreen() {
                         {formatRestDuration(s.durationSec)}
                       </Text>
                       <Text style={[styles.monoMeta, { color: tokens.inkMuted }]}>
-                        {s.exerciseCount} Üb.
+                        {formatExerciseCount(s.exerciseCount)}
                       </Text>
                     </View>
                   </View>
@@ -401,24 +374,8 @@ const styles = StyleSheet.create({
   title: {
     ...typography.headingLg,
   },
-  subtitle: {
-    ...typography.bodySm,
-  },
   activeCard: {
     gap: spacing.sm,
-  },
-  linkRow: {
-    minHeight: MIN_TOUCH_TARGET,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: spacing.sm,
-  },
-  linkLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    flex: 1,
   },
   section: {
     gap: spacing.xs,

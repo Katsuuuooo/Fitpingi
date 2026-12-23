@@ -31,8 +31,8 @@ function renderCouplerIcon(mode: CouplingMode, color: string) {
 }
 
 /**
- * Central 4-state coupler control between unilateral `L` and `R` sub-blocks.
- * Always displays BOTH icon and German short label (never color alone).
+ * 4-state coupling control for unilateral exercises (`Links & Rechts`).
+ * Always displays BOTH icon and clear German label (never color alone).
  */
 export function CouplerButton({
   mode,
@@ -59,7 +59,8 @@ export function CouplerButton({
       accessibilityLabel={meta.accessibilityLabel}
       onPress={handlePress}
       style={({ pressed }) => [
-        stacked ? styles.stacked : styles.vertical,
+        styles.pill,
+        stacked ? styles.fullWidth : null,
         {
           backgroundColor: bg,
           borderColor: border,
@@ -71,7 +72,6 @@ export function CouplerButton({
       <Text
         style={[styles.label, { color: fg }]}
         numberOfLines={1}
-        adjustsFontSizeToFit
         maxFontSizeMultiplier={1.2}
       >
         {meta.label}
@@ -81,30 +81,20 @@ export function CouplerButton({
 }
 
 const styles = StyleSheet.create({
-  vertical: {
-    width: 52,
-    minHeight: 88,
-    paddingHorizontal: 2,
-    paddingVertical: 6,
-    borderRadius: radii.sm,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 4,
-  },
-  stacked: {
-    width: '100%',
+  pill: {
     minHeight: MIN_TOUCH_TARGET,
     flexDirection: 'row',
-    paddingHorizontal: 10,
+    paddingHorizontal: 12,
     borderRadius: radii.sm,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
   },
+  fullWidth: {
+    width: '100%',
+  },
   label: {
-    ...typography.badge,
-    textAlign: 'center',
+    ...typography.caption,
   },
 });

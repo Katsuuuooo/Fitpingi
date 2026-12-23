@@ -4,11 +4,6 @@ import {
   Geist_600SemiBold,
   Geist_700Bold,
 } from '@expo-google-fonts/geist';
-import {
-  GeistMono_400Regular,
-  GeistMono_500Medium,
-  GeistMono_600SemiBold,
-} from '@expo-google-fonts/geist-mono';
 import { useFonts } from 'expo-font';
 import * as Notifications from 'expo-notifications';
 import { Stack, useRouter, useSegments } from 'expo-router';
@@ -56,7 +51,7 @@ function BootErrorScreen({
         </Text>
         <StatusBanner
           variant="error"
-          label="Lokaler Speicher konnte nicht initialisiert werden"
+          label="Speicher konnte nicht gestartet werden"
           description={message}
         />
         <ActionButton
@@ -244,9 +239,6 @@ export default function RootLayout() {
     Geist_500Medium,
     Geist_600SemiBold,
     Geist_700Bold,
-    GeistMono_400Regular,
-    GeistMono_500Medium,
-    GeistMono_600SemiBold,
   });
 
   const [initAttempt, setInitAttempt] = useState(0);

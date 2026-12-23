@@ -42,14 +42,6 @@ const FitpingiTrainingWidgetLayout = (
         <Text color={accent} style={{ fontSize: 11, fontWeight: '600' }}>
           TRAINING · {props.dateLabel}
         </Text>
-        {props.trainingStreakDays > 0 ? (
-          <Text
-            color={ink}
-            style={{ fontSize: 11, fontWeight: '600', fontFamily: 'monospace' }}
-          >
-            Streak {props.trainingStreakDays}T
-          </Text>
-        ) : null}
       </Row>
 
       <Spacer modifiers={[height(6)]} />
@@ -81,7 +73,7 @@ const FitpingiTrainingWidgetLayout = (
       >
         <Text
           color={muted}
-          style={{ fontSize: 11, fontFamily: 'monospace' }}
+          style={{ fontSize: 11 }}
         >
           {props.statusLabel}
         </Text>
@@ -102,7 +94,6 @@ const INITIAL_TRAINING_WIDGET_PROPS: TrainingWidgetProps = {
   subtitle: 'Melde dich an, um deinen Trainingsplan zu sehen.',
   plannedTimeLocal: null,
   targetMusclesLabel: null,
-  trainingStreakDays: 0,
   ctaLabel: 'Öffnen',
   deepLinkUrl: 'fitpingi://(tabs)',
   accentLightHex: '#1260CE',

@@ -4,9 +4,7 @@ import {
   Barcode,
   ChevronLeft,
   ChevronRight,
-  Database,
   Plus,
-  ShieldCheck,
   Sparkles,
   Trash2,
 } from 'lucide-react-native';
@@ -63,17 +61,8 @@ function formatShortDateDe(iso: string): string {
   return `${iso.slice(8, 10)}.${iso.slice(5, 7)}.`;
 }
 
-function getSourceBadgeMeta(entry: NutritionEntryRecord) {
-  if (entry.source === 'ai' || entry.verificationStatus === 'unverified_estimate') {
-    return { kind: 'warning' as const, label: 'KI-Schätzung', Icon: Sparkles };
-  }
-  if (entry.source === 'manual') {
-    return { kind: 'success' as const, label: 'Verifiziert', Icon: ShieldCheck };
-  }
-  if (entry.source === 'open_food_facts') {
-    return { kind: 'neutral' as const, label: 'OFF', Icon: Barcode };
-  }
-  return { kind: 'neutral' as const, label: 'Basis', Icon: Database };
+function isAiEstimate(entry: NutritionEntryRecord): boolean {
+  return entry.source === 'ai' || entry.verificationStatus === 'unverified_estimate';
 }
 
 export default function NutritionScreen() {
@@ -235,6 +224,7 @@ export default function NutritionScreen() {
   });
 
   const hasTargets = profile?.calorieTargetKcal !== null && profile?.calorieTargetKcal !== undefined;
+  const sortedEntries = [...entries].sort((a, b) => a.loggedAt - b.loggedAt);
 
   return (
     <>
@@ -263,10 +253,7 @@ export default function NutritionScreen() {
 
             <View style={styles.dateCenter}>
               <Text style={[styles.dateLabel, { color: tokens.inkBlack }]}>
-                {formatWeekdayShortDe(selectedDate)}, {formatShortDateDe(selectedDate)} ({selectedDate})
-              </Text>
-              <Text style={[styles.cutoffHint, { color: tokens.inkMuted }]}>
-                Tagesgrenze 04:00 Uhr
+                {formatWeekdayShortDe(selectedDate)}, {formatShortDateDe(selectedDate)}
               </Text>
             </View>
 
@@ -316,7 +303,7 @@ export default function NutritionScreen() {
           />
         ) : null}
 
-        <HairlineCard>
+        <HairlineCard style={styles.summaryCard}>
           <View style={styles.summaryWrap}>
             <View style={styles.kcalHeaderRow}>
               <View>
@@ -386,7 +373,7 @@ export default function NutritionScreen() {
                     progress: summary.proteinProgress,
                   },
                   {
-                    label: 'Kohlenhydr.',
+                    label: 'Kohlenhydrate',
                     actual: summary.carbsG,
                     target: profile?.carbsG ?? null,
                     progress: summary.carbsProgress,
@@ -466,14 +453,14 @@ export default function NutritionScreen() {
 
         <View style={styles.logHeader}>
           <Text style={[styles.sectionTitle, { color: tokens.ink }]}>
-            Chronologisches Protokoll
+            Tagesverlauf
           </Text>
           <Text style={[styles.monoCaption, { color: tokens.inkMuted }]}>
-            {entries.length} {entries.length === 1 ? 'Eintrag' : 'Einträge'}
+            {sortedEntries.length} {sortedEntries.length === 1 ? 'Eintrag' : 'Einträge'}
           </Text>
         </View>
 
-        {entries.length === 0 ? (
+        {sortedEntries.length === 0 ? (
           <View
             style={[
               styles.emptyListBox,
@@ -481,36 +468,15 @@ export default function NutritionScreen() {
             ]}
           >
             <Text style={[styles.bodySm, { color: tokens.inkSecondary }]}>
-              Für diesen Tag sind noch keine Lebensmittel eingetragen.
+              Noch keine Einträge für diesen Tag.
             </Text>
           </View>
         ) : (
-          <View
-            style={[
-              styles.threadsList,
-              { borderTopColor: tokens.hairline },
-            ]}
-          >
-            {entries.map((entry) => {
-              const badge = getSourceBadgeMeta(entry);
-              const badgeColors =
-                badge.kind === 'warning'
-                  ? {
-                      bg: tokens.semantic.warning.subtleBg,
-                      border: tokens.semantic.warning.border,
-                      fg: tokens.semantic.warning.fg,
-                    }
-                  : badge.kind === 'success'
-                    ? {
-                        bg: tokens.semantic.success.subtleBg,
-                        border: tokens.semantic.success.border,
-                        fg: tokens.semantic.success.fg,
-                      }
-                    : {
-                        bg: tokens.inset,
-                        border: tokens.hairlineStrong,
-                        fg: tokens.ink,
-                      };
+          <View style={styles.timelineList}>
+            {sortedEntries.map((entry, index) => {
+              const isFirst = index === 0;
+              const isLast = index === sortedEntries.length - 1;
+              const showAiBadge = isAiEstimate(entry);
 
               return (
                 <Pressable
@@ -519,24 +485,92 @@ export default function NutritionScreen() {
                   accessibilityLabel={`${entry.itemName}, ${Math.round(entry.kcal)} Kilokalorien bearbeiten`}
                   onPress={() => openEditSheet(entry)}
                   style={({ pressed }) => [
-                    styles.threadRow,
+                    styles.timelineRow,
                     {
-                      borderBottomColor: tokens.hairline,
-                      backgroundColor: pressed ? tokens.inset : tokens.canvas,
+                      backgroundColor: pressed ? tokens.inset : 'transparent',
                     },
                   ]}
                 >
-                  <Text style={[styles.timeCol, { color: tokens.inkMuted }]}>
-                    {formatLocalTimeHHMM(entry.loggedAt)}
-                  </Text>
-                  <View style={styles.threadMid}>
-                    <Text
-                      style={[styles.entryTitle, { color: tokens.inkBlack }]}
-                      numberOfLines={1}
-                    >
-                      {entry.itemName}
-                    </Text>
-                    <View style={styles.entryMetaRow}>
+                  <View style={styles.timelineGutter}>
+                    <View
+                      style={[
+                        styles.timelineLineTop,
+                        {
+                          backgroundColor: isFirst
+                            ? 'transparent'
+                            : tokens.hairlineStrong,
+                        },
+                      ]}
+                    />
+                    <View
+                      style={[
+                        styles.timelineDot,
+                        {
+                          backgroundColor: tokens.accent.accentFill,
+                          borderColor: tokens.canvas,
+                        },
+                      ]}
+                    />
+                    <View
+                      style={[
+                        styles.timelineLineBottom,
+                        {
+                          backgroundColor: isLast
+                            ? 'transparent'
+                            : tokens.hairlineStrong,
+                        },
+                      ]}
+                    />
+                  </View>
+
+                  <View
+                    style={[
+                      styles.timelineBody,
+                      !isLast && {
+                        borderBottomWidth: StyleSheet.hairlineWidth,
+                        borderBottomColor: tokens.hairline,
+                      },
+                    ]}
+                  >
+                    <View style={styles.timelineMain}>
+                      <View style={styles.timelineTimeRow}>
+                        <Text style={[styles.timelineTime, { color: tokens.inkMuted }]}>
+                          {formatLocalTimeHHMM(entry.loggedAt)} Uhr
+                        </Text>
+                        {showAiBadge ? (
+                          <View
+                            style={[
+                              styles.sourceBadge,
+                              {
+                                backgroundColor: tokens.semantic.warning.subtleBg,
+                                borderColor: tokens.semantic.warning.border,
+                              },
+                            ]}
+                          >
+                            <Sparkles
+                              size={11}
+                              strokeWidth={1.75}
+                              color={tokens.semantic.warning.fg}
+                            />
+                            <Text
+                              style={[
+                                styles.badgeText,
+                                { color: tokens.semantic.warning.fg },
+                              ]}
+                            >
+                              KI-Schätzung
+                            </Text>
+                          </View>
+                        ) : null}
+                      </View>
+
+                      <Text
+                        style={[styles.entryTitle, { color: tokens.inkBlack }]}
+                        numberOfLines={2}
+                      >
+                        {entry.itemName}
+                      </Text>
+
                       <Text style={[styles.entryAmount, { color: tokens.inkSecondary }]}>
                         {formatAmountLabelDe(
                           entry.amountValue,
@@ -544,37 +578,19 @@ export default function NutritionScreen() {
                           entry.amountUnit === 'serving' ? 'Portion' : null,
                         )}
                       </Text>
-                      <View
-                        style={[
-                          styles.sourceBadge,
-                          {
-                            backgroundColor: badgeColors.bg,
-                            borderColor: badgeColors.border,
-                          },
-                        ]}
-                      >
-                        <badge.Icon
-                          size={11}
-                          strokeWidth={1.75}
-                          color={badgeColors.fg}
-                        />
-                        <Text
-                          style={[styles.badgeText, { color: badgeColors.fg }]}
-                        >
-                          {badge.label}
-                        </Text>
-                      </View>
+
+                      <Text style={[styles.macroDetailLine, { color: tokens.inkMuted }]}>
+                        {formatDecimalDe(entry.proteinG, 0)} g Protein ·{' '}
+                        {formatDecimalDe(entry.carbsG, 0)} g Kohlenhydrate ·{' '}
+                        {formatDecimalDe(entry.fatG, 0)} g Fett
+                      </Text>
                     </View>
-                  </View>
-                  <View style={styles.threadRight}>
-                    <Text style={[styles.monoData, { color: tokens.inkBlack }]}>
-                      {Math.round(entry.kcal)}
-                    </Text>
-                    <Text style={[styles.monoCaption, { color: tokens.inkMuted }]}>
-                      {formatDecimalDe(entry.proteinG, 0)}P·
-                      {formatDecimalDe(entry.carbsG, 0)}K·
-                      {formatDecimalDe(entry.fatG, 0)}F
-                    </Text>
+
+                    <View style={styles.timelineRight}>
+                      <Text style={[styles.kcalValue, { color: tokens.inkBlack }]}>
+                        {Math.round(entry.kcal)} kcal
+                      </Text>
+                    </View>
                   </View>
                 </Pressable>
               );
@@ -620,7 +636,7 @@ export default function NutritionScreen() {
           <View style={styles.quickActionsRow}>
             <View style={[styles.fieldGroup, styles.flexOne]}>
               <Text style={[styles.fieldLabel, { color: tokens.ink }]}>
-                Datum (JJJJ-MM-TT)
+                Datum
               </Text>
               <BottomSheetTextInput
                 value={editDateText}
@@ -714,8 +730,8 @@ const styles = StyleSheet.create({
   dateLabel: {
     ...typography.monoData,
   },
-  cutoffHint: {
-    ...typography.monoCaption,
+  summaryCard: {
+    marginHorizontal: SCREEN_MARGIN,
   },
   todayPill: {
     alignSelf: 'center',
@@ -807,54 +823,87 @@ const styles = StyleSheet.create({
     borderTopWidth: StyleSheet.hairlineWidth,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
-  threadsList: {
-    borderTopWidth: StyleSheet.hairlineWidth,
+  timelineList: {
+    paddingTop: spacing.xxs,
   },
-  threadRow: {
-    minHeight: 56,
-    paddingHorizontal: SCREEN_MARGIN,
-    paddingVertical: spacing.xs,
-    borderBottomWidth: StyleSheet.hairlineWidth,
+  timelineRow: {
     flexDirection: 'row',
+    alignItems: 'stretch',
+    paddingLeft: spacing.sm,
+    paddingRight: SCREEN_MARGIN,
+  },
+  timelineGutter: {
+    width: 18,
     alignItems: 'center',
-    gap: spacing.sm,
+    marginRight: spacing.xs,
   },
-  timeCol: {
-    ...typography.monoCaption,
-    width: 44,
+  timelineLineTop: {
+    width: 2,
+    height: 13,
   },
-  threadMid: {
+  timelineDot: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    borderWidth: 2,
+  },
+  timelineLineBottom: {
+    width: 2,
+    flex: 1,
+    minHeight: 16,
+  },
+  timelineBody: {
     flex: 1,
     minWidth: 0,
-    gap: 3,
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+    paddingTop: 10,
+    paddingBottom: spacing.sm,
   },
-  entryTitle: {
-    ...typography.label,
+  timelineMain: {
+    flex: 1,
+    minWidth: 0,
+    gap: 2,
   },
-  entryMetaRow: {
+  timelineTimeRow: {
     flexDirection: 'row',
     alignItems: 'center',
     flexWrap: 'wrap',
     gap: spacing.xs,
   },
-  entryAmount: {
+  timelineTime: {
     ...typography.monoCaption,
+  },
+  entryTitle: {
+    ...typography.label,
+  },
+  entryAmount: {
+    ...typography.caption,
+  },
+  macroDetailLine: {
+    ...typography.caption,
+    marginTop: 2,
   },
   sourceBadge: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 3,
     paddingHorizontal: 6,
-    paddingVertical: 2,
+    paddingVertical: 1,
     borderRadius: radii.xs,
     borderWidth: StyleSheet.hairlineWidth,
   },
   badgeText: {
     ...typography.badge,
   },
-  threadRight: {
+  timelineRight: {
     alignItems: 'flex-end',
-    gap: 2,
+    paddingTop: 18,
+  },
+  kcalValue: {
+    ...typography.monoData,
   },
   monoHero: {
     ...typography.monoHero,

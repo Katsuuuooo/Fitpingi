@@ -468,7 +468,7 @@ export default function SocialScreen() {
           variant="info"
           icon={Lock}
           label="Offline-Modus"
-          description="Freunde, Live-Workouts und Anfeuern benötigen eine konfigurierte Supabase-Verbindung."
+          description="Für Freunde und Live-Workouts ist eine Online-Verbindung erforderlich."
         />
       ) : null}
 
@@ -840,7 +840,7 @@ export default function SocialScreen() {
                           { color: tokens.inkSecondary },
                         ]}
                       >
-                        P {sum.proteinG}g · K {sum.carbsG}g · F {sum.fatG}g
+                        Protein {sum.proteinG} g · Kohlenhydrate {sum.carbsG} g · Fett {sum.fatG} g
                         {sum.workoutCompleted ? ' · Training erledigt' : ''}
                       </Text>
                     </View>
@@ -937,7 +937,7 @@ export default function SocialScreen() {
                 </Text>
               </View>
               <Text style={[styles.bodySm, { color: tokens.inkSecondary }]}>
-                Exakte Suche über @Handle oder privaten Einladungs-Link/Code.
+                Suche nach @Handle oder Einladungscode.
               </Text>
 
               <View style={styles.searchRow}>
@@ -1252,9 +1252,8 @@ export default function SocialScreen() {
               </Text>
             </View>
             <Text style={[styles.bodySm, { color: tokens.inkSecondary }]}>
-              Deine privaten Trainings-, Satz- und Ernährungs-Tabellen bleiben
-              per RLS dauerhaft gesperrt. Freunde sehen ausschließlich die unten
-              ausdrücklich aktivierten Projektionen — jederzeit widerrufbar.
+              Freunde sehen nur die unten aktivierten Bereiche. Du kannst jede
+              Freigabe jederzeit ändern.
             </Text>
 
             <View style={styles.fieldGroup}>
@@ -1302,7 +1301,7 @@ export default function SocialScreen() {
                 Live-Workout standardmäßig teilen
               </Text>
               <Text style={[styles.caption, { color: tokens.inkSecondary }]}>
-                Kann im aktiven Training jederzeit pro Session an-/abgeschaltet werden.
+                Im Training jederzeit anpassbar.
               </Text>
               <SegmentedSwitch
                 options={BOOL_OPTIONS}
@@ -1317,7 +1316,7 @@ export default function SocialScreen() {
                 Tages-Kalorien & Makros teilen
               </Text>
               <Text style={[styles.caption, { color: tokens.inkSecondary }]}>
-                Zeigt Freunden nur die Tagessumme — niemals einzelne Lebensmittel.
+                Teilt nur die Tagessumme, keine einzelnen Lebensmittel.
               </Text>
               <SegmentedSwitch
                 options={BOOL_OPTIONS}
@@ -1329,10 +1328,10 @@ export default function SocialScreen() {
 
             <View style={styles.toggleGroup}>
               <Text style={[styles.label, { color: tokens.ink }]}>
-                Aktivitäts-Events teilen (Workouts & PRs)
+                Aktivitäten teilen
               </Text>
               <Text style={[styles.caption, { color: tokens.inkSecondary }]}>
-                Informiert Freunde über abgeschlossene Trainings und neue PRs.
+                Teilt abgeschlossene Trainings und neue Bestleistungen.
               </Text>
               <SegmentedSwitch
                 options={BOOL_OPTIONS}

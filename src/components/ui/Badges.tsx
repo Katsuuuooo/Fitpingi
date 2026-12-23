@@ -15,9 +15,9 @@ export const LOAD_MODE_LABELS: Readonly<
   Record<LoadMode, { short: string; label: string }>
 > = {
   external_weight: { short: 'kg', label: 'Externes Gewicht' },
-  weighted_bodyweight: { short: '+kg', label: 'Körpergewicht + Zusatz' },
-  bodyweight: { short: 'BW', label: 'Körpergewicht' },
-  assisted_bodyweight: { short: '-kg', label: 'Unterstützt (-kg)' },
+  weighted_bodyweight: { short: '+kg', label: 'Eigengewicht + Zusatz' },
+  bodyweight: { short: 'Eigengewicht', label: 'Eigengewicht' },
+  assisted_bodyweight: { short: '-kg', label: 'Unterstützt' },
 };
 
 export const SET_TYPE_META: Readonly<

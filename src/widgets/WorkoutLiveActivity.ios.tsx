@@ -62,7 +62,7 @@ const WorkoutLiveActivityLayout = (
           <Spacer />
           <Text
             modifiers={[
-              font({ size: 11, weight: 'medium', design: 'monospaced' }),
+              font({ size: 11, weight: 'medium' }),
               monospacedDigit(),
               foregroundStyle(muted),
             ]}
@@ -84,7 +84,7 @@ const WorkoutLiveActivityLayout = (
             </Text>
             <Text
               modifiers={[
-                font({ size: 13, design: 'monospaced' }),
+                font({ size: 13 }),
                 monospacedDigit(),
                 foregroundStyle(muted),
               ]}
@@ -109,7 +109,7 @@ const WorkoutLiveActivityLayout = (
                 timerInterval={timerRange}
                 countsDown={true}
                 modifiers={[
-                  font({ size: 22, weight: 'bold', design: 'monospaced' }),
+                  font({ size: 22, weight: 'bold' }),
                   monospacedDigit(),
                   foregroundStyle(accent),
                 ]}
@@ -118,7 +118,7 @@ const WorkoutLiveActivityLayout = (
           ) : (
             <Text
               modifiers={[
-                font({ size: 12, weight: 'semibold', design: 'monospaced' }),
+                font({ size: 12, weight: 'semibold' }),
                 monospacedDigit(),
                 foregroundStyle(accent),
               ]}
@@ -147,7 +147,7 @@ const WorkoutLiveActivityLayout = (
         timerInterval={timerRange}
         countsDown={true}
         modifiers={[
-          font({ size: 12, weight: 'semibold', design: 'monospaced' }),
+          font({ size: 12, weight: 'semibold' }),
           monospacedDigit(),
           foregroundStyle(accent),
         ]}
@@ -155,7 +155,7 @@ const WorkoutLiveActivityLayout = (
     ) : (
       <Text
         modifiers={[
-          font({ size: 12, weight: 'semibold', design: 'monospaced' }),
+          font({ size: 12, weight: 'semibold' }),
           monospacedDigit(),
           foregroundStyle(ink),
         ]}
@@ -178,7 +178,7 @@ const WorkoutLiveActivityLayout = (
         </Text>
         <Text
           modifiers={[
-            font({ size: 13, weight: 'semibold', design: 'monospaced' }),
+            font({ size: 13, weight: 'semibold' }),
             monospacedDigit(),
             foregroundStyle(ink),
           ]}
@@ -195,7 +195,7 @@ const WorkoutLiveActivityLayout = (
             timerInterval={timerRange}
             countsDown={true}
             modifiers={[
-              font({ size: 18, weight: 'bold', design: 'monospaced' }),
+              font({ size: 18, weight: 'bold' }),
               monospacedDigit(),
               foregroundStyle(accent),
             ]}
@@ -203,7 +203,7 @@ const WorkoutLiveActivityLayout = (
         ) : (
           <Text
             modifiers={[
-              font({ size: 14, weight: 'bold', design: 'monospaced' }),
+              font({ size: 14, weight: 'bold' }),
               monospacedDigit(),
               foregroundStyle(accent),
             ]}
@@ -226,7 +226,7 @@ const WorkoutLiveActivityLayout = (
         </Text>
         <Text
           modifiers={[
-            font({ size: 12, design: 'monospaced' }),
+            font({ size: 12 }),
             monospacedDigit(),
             foregroundStyle(muted),
           ]}

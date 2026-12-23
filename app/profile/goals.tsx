@@ -1105,11 +1105,6 @@ export default function ProfileGoalsScreen() {
                   },
                 ]}
               />
-              {state.birth_date_precision === 'year' ? (
-                <Text style={[styles.caption, { color: tokens.inkMuted }]}>
-                  Wird intern als JJJJ-01-01 gespeichert.
-                </Text>
-              ) : null}
             </View>
 
             <View style={styles.fieldGroup}>
@@ -1127,7 +1122,7 @@ export default function ProfileGoalsScreen() {
                 <StatusBanner
                   variant="info"
                   label="Keine automatische Schätzung"
-                  description="Bei „Keine Angabe“ wird kein Formelwert geraten. Gib dein Kalorienziel unten manuell ein."
+                  description="Gib dein Kalorienziel unten manuell ein."
                 />
               ) : null}
             </View>
@@ -1259,9 +1254,6 @@ export default function ProfileGoalsScreen() {
                   },
                 ]}
               />
-              <Text style={[styles.caption, { color: tokens.inkMuted }]}>
-                Startwert ist 0 kcal – kein verstecktes Defizit oder Überschuss.
-              </Text>
             </View>
           </View>
         </HairlineCard>
@@ -1309,7 +1301,7 @@ export default function ProfileGoalsScreen() {
                 </View>
                 <View style={styles.estimateRow}>
                   <Text style={[styles.label, { color: tokens.ink }]}>
-                    Schätzung inkl. Anpassung
+                    Schätzung inklusive Anpassung
                   </Text>
                   <Text style={[styles.monoEstimateHero, { color: tokens.inkBlack }]}>
                     {estimate.estimatedKcal} kcal
@@ -1384,8 +1376,8 @@ export default function ProfileGoalsScreen() {
             </View>
 
             <Text style={[styles.caption, { color: tokens.inkMuted }]}>
-              Atwater: 4 kcal/g Protein & Kohlenhydrate, 9 kcal/g Fett. Wenn alle
-              drei Werte fixiert sind, folgt das Kalorienziel automatisch.
+              Sind alle drei Werte fixiert, wird das Kalorienziel automatisch
+              berechnet.
             </Text>
 
             {(
@@ -1529,7 +1521,7 @@ export default function ProfileGoalsScreen() {
             variant="success"
             icon={CheckCircle2}
             label="Gespeichert"
-            description="Profil und Ziele wurden lokal gespeichert und für die Synchronisierung vorgemerkt."
+            description="Profil und Ziele wurden gespeichert."
           />
         ) : null}
 

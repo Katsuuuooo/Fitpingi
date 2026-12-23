@@ -67,6 +67,7 @@ export interface ActiveExerciseDetail {
   customExerciseId: string | null;
   exerciseNameSnapshot: string;
   primaryMuscles: MuscleGroup15[];
+  gifUrl: string | null;
   sortOrder: number;
   loadMode: LoadMode;
   sideMode: SideMode;
@@ -458,17 +459,24 @@ async function hydrateSessionDetail(
     .filter((r) => r.customExerciseId !== null)
     .map((r) => r.customExerciseId as string);
 
-  const musclesByCat = new Map<string, MuscleGroup15[]>();
+  const catMetaByCat = new Map<
+    string,
+    { muscles: MuscleGroup15[]; gifUrl: string | null }
+  >();
   if (catalogIds.length > 0) {
     const rows = await db
       .select({
         id: exerciseCatalog.id,
         primaryMusclesJson: exerciseCatalog.primaryMusclesJson,
+        gifUrl: exerciseCatalog.gifUrl,
       })
       .from(exerciseCatalog)
       .where(inArray(exerciseCatalog.id, Array.from(new Set(catalogIds))));
     for (const r of rows) {
-      musclesByCat.set(r.id, parseMuscles(r.primaryMusclesJson));
+      catMetaByCat.set(r.id, {
+        muscles: parseMuscles(r.primaryMusclesJson),
+        gifUrl: r.gifUrl ?? null,
+      });
     }
   }
 
@@ -543,9 +551,13 @@ async function hydrateSessionDetail(
       e.loadMode,
     );
 
+    const catMeta =
+      e.exerciseSource === 'catalog' && e.catalogExerciseId
+        ? catMetaByCat.get(e.catalogExerciseId)
+        : undefined;
     const primaryMuscles =
       e.exerciseSource === 'catalog' && e.catalogExerciseId
-        ? musclesByCat.get(e.catalogExerciseId) ?? []
+        ? catMeta?.muscles ?? []
         : e.customExerciseId
           ? musclesByCustom.get(e.customExerciseId) ?? []
           : [];
@@ -558,6 +570,7 @@ async function hydrateSessionDetail(
       customExerciseId: e.customExerciseId ?? null,
       exerciseNameSnapshot: e.exerciseNameSnapshot,
       primaryMuscles,
+      gifUrl: catMeta?.gifUrl ?? null,
       sortOrder: e.sortOrder,
       loadMode: e.loadMode,
       sideMode: e.sideMode,

@@ -10,7 +10,7 @@ import {
   View,
 } from 'react-native';
 
-import type { CouplingMode, LoadMode, SetType } from '@/db/schema';
+import type { LoadMode, SetType } from '@/db/schema';
 import type { SplitEditableField, SplitSide } from '@/domain/workouts/couplingState';
 import { formatRestDuration, type DetectedPr } from '@/domain/workouts/prAndVolume';
 import {
@@ -23,7 +23,6 @@ import { useTheme } from '@/theme/ThemeProvider';
 import { typography } from '@/theme/typography';
 
 import { LoadModeBadge, PrBadge, SetTypeBadge } from './Badges';
-import { CouplerButton } from './CouplerButton';
 
 export interface SplitSideData {
   id: string;
@@ -38,12 +37,10 @@ export interface SplitSetRowProps {
   setNumber: number;
   setType: SetType;
   loadMode: LoadMode;
-  couplingMode: CouplingMode;
   resolvedRestSeconds: number;
   left: SplitSideData;
   right: SplitSideData;
   onCycleSetType: () => void;
-  onCycleCoupling: () => void;
   onPressRestChip: () => void;
   onCopyPrior: (side: SplitSide, prior: PriorSetMatch) => void;
   onChangeField: (
@@ -326,7 +323,7 @@ function SplitSubBlock({
         <TextInput
           value={repsText}
           keyboardType="number-pad"
-          placeholder="Wdh"
+          placeholder="Wdh."
           placeholderTextColor={tokens.inkMuted}
           maxFontSizeMultiplier={1.2}
           accessibilityLabel={`Wiederholungen ${sideTag}`}
@@ -379,20 +376,19 @@ function SplitSubBlock({
 }
 
 /**
- * Unilateral `L | R` split set block (`DESIGN.md` §6.1).
- * 3-column grid (`flex: 1` | `52pt` coupler | `flex: 1`) on `>= 322pt` viewports;
+ * Unilateral `Links | Rechts` split set block.
+ * Clean 2-column grid (`flex: 1` | `flex: 1`) on `>= 322pt` viewports;
  * automatically stacks vertically below `322pt` so every touch target stays `>= 44×44pt`.
+ * Coupling mode is controlled once per exercise in the exercise header.
  */
 export function SplitSetRow({
   setNumber,
   setType,
   loadMode,
-  couplingMode,
   resolvedRestSeconds,
   left,
   right,
   onCycleSetType,
-  onCycleCoupling,
   onPressRestChip,
   onCopyPrior,
   onChangeField,
@@ -444,7 +440,7 @@ export function SplitSetRow({
         </Pressable>
       </View>
 
-      {/* Main L | Coupler | R geometry */}
+      {/* Main Left | Right geometry */}
       {useVerticalStack ? (
         <View style={styles.stackedGrid}>
           <SplitSubBlock
@@ -456,11 +452,6 @@ export function SplitSetRow({
             onChangeField={onChangeField}
             onToggleSide={onToggleSide}
             onFocusField={onFocusField}
-          />
-          <CouplerButton
-            mode={couplingMode}
-            onPress={onCycleCoupling}
-            stacked
           />
           <SplitSubBlock
             side="right"
@@ -474,7 +465,7 @@ export function SplitSetRow({
           />
         </View>
       ) : (
-        <View style={styles.threeColGrid}>
+        <View style={styles.twoColGrid}>
           <SplitSubBlock
             side="left"
             data={left}
@@ -485,7 +476,6 @@ export function SplitSetRow({
             onToggleSide={onToggleSide}
             onFocusField={onFocusField}
           />
-          <CouplerButton mode={couplingMode} onPress={onCycleCoupling} />
           <SplitSubBlock
             side="right"
             data={right}
@@ -540,10 +530,10 @@ const styles = StyleSheet.create({
   restChipText: {
     ...typography.monoCaption,
   },
-  threeColGrid: {
+  twoColGrid: {
     flexDirection: 'row',
     alignItems: 'stretch',
-    gap: 4,
+    gap: 6,
   },
   stackedGrid: {
     gap: 6,

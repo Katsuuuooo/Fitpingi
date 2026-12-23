@@ -133,7 +133,7 @@ export function StickyRestTimer({
             <Text
               style={[styles.skipText, { color: tokens.accent.onAccentText }]}
             >
-              Skip
+              Weiter
             </Text>
           </Pressable>
         </View>

@@ -73,7 +73,7 @@ function clampLimit(limit: number | undefined, fallback: number): number {
   if (typeof limit !== 'number' || !Number.isFinite(limit)) {
     return fallback;
   }
-  return Math.max(1, Math.min(200, Math.floor(limit)));
+  return Math.max(1, Math.min(500, Math.floor(limit)));
 }
 
 /**

@@ -26,14 +26,29 @@ export {
   type CouplerButtonProps,
 } from './CouplerButton';
 export {
+  ExerciseDetailSheet,
+  type ExerciseDetailSheetData,
+  type ExerciseDetailSheetProps,
+} from './ExerciseDetailSheet';
+export {
   ExerciseMediaStage,
   type ExerciseMediaStageProps,
 } from './ExerciseMediaStage';
+export {
+  ExerciseThumbnail,
+  type ExerciseThumbnailProps,
+} from './ExerciseThumbnail';
 export {
   HairlineCard,
   type HairlineCardPadding,
   type HairlineCardProps,
 } from './HairlineCard';
+export {
+  MuscleHeatmap,
+  MuscleSilhouette,
+  type MuscleHeatmapProps,
+  type MuscleSilhouetteProps,
+} from './MuscleHeatmap';
 export {
   SegmentedSwitch,
   type SegmentedOption,

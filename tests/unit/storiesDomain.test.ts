@@ -66,7 +66,6 @@ describe('Phase 3.2 Stories Domain', () => {
       totalVolumeKg: 9850.5,
       exerciseCount: 6,
       totalPrCount: 2,
-      trainingStreakDays: 14,
     });
     expect(parseStoryOverlayPayload(workoutOverlay)).toEqual(workoutOverlay);
 

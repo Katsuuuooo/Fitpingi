@@ -79,20 +79,6 @@ const FitpingiTrainingWidgetLayout = (
             {props.ctaLabel} →
           </Text>
           <Spacer />
-          {props.trainingStreakDays > 0 ? (
-            <HStack spacing={2}>
-              <Image systemName="flame.fill" size={11} color={accent} />
-              <Text
-                modifiers={[
-                  font({ size: 11, weight: 'semibold', design: 'monospaced' }),
-                  monospacedDigit(),
-                  foregroundStyle(ink),
-                ]}
-              >
-                {props.trainingStreakDays}
-              </Text>
-            </HStack>
-          ) : null}
         </HStack>
       </VStack>
     );
@@ -121,20 +107,6 @@ const FitpingiTrainingWidgetLayout = (
           </Text>
         </HStack>
         <Spacer />
-        {props.trainingStreakDays > 0 ? (
-          <HStack spacing={3}>
-            <Image systemName="flame.fill" size={12} color={accent} />
-            <Text
-              modifiers={[
-                font({ size: 11, weight: 'semibold', design: 'monospaced' }),
-                monospacedDigit(),
-                foregroundStyle(ink),
-              ]}
-            >
-              {props.trainingStreakDays} T
-            </Text>
-          </HStack>
-        ) : null}
       </HStack>
 
       <Text
@@ -155,7 +127,7 @@ const FitpingiTrainingWidgetLayout = (
       <HStack>
         <Text
           modifiers={[
-            font({ size: 11, design: 'monospaced' }),
+            font({ size: 11 }),
             monospacedDigit(),
             foregroundStyle(muted),
           ]}
@@ -185,7 +157,6 @@ const INITIAL_TRAINING_WIDGET_PROPS: TrainingWidgetProps = {
   subtitle: 'Melde dich an, um deinen Trainingsplan zu sehen.',
   plannedTimeLocal: null,
   targetMusclesLabel: null,
-  trainingStreakDays: 0,
   ctaLabel: 'Öffnen',
   deepLinkUrl: 'fitpingi://(tabs)',
   accentLightHex: '#1260CE',

@@ -31,22 +31,22 @@ import { useTheme } from '@/theme/ThemeProvider';
 import { typography } from '@/theme/typography';
 
 const LOAD_OPTIONS: { value: LoadMode; label: string }[] = [
-  { value: 'external_weight', label: 'Extern kg' },
-  { value: 'weighted_bodyweight', label: '+kg' },
-  { value: 'bodyweight', label: 'BW' },
-  { value: 'assisted_bodyweight', label: '-kg' },
+  { value: 'external_weight', label: 'Zusatzgewicht' },
+  { value: 'weighted_bodyweight', label: '+Gewicht' },
+  { value: 'bodyweight', label: 'Körpergewicht' },
+  { value: 'assisted_bodyweight', label: 'Entlastung' },
 ];
 
 const SIDE_OPTIONS: { value: SideMode; label: string }[] = [
   { value: 'bilateral', label: 'Beidseitig' },
-  { value: 'unilateral_split', label: 'L / R getrennt' },
+  { value: 'unilateral_split', label: 'Links & Rechts' },
 ];
 
 const COUPLING_OPTIONS: { value: CouplingMode; label: string }[] = [
-  { value: 'both', label: 'kg+Wdh' },
-  { value: 'weight_only', label: 'nur kg' },
-  { value: 'reps_only', label: 'nur Wdh' },
-  { value: 'none', label: 'Aus' },
+  { value: 'both', label: 'Beides gekoppelt' },
+  { value: 'weight_only', label: 'Nur Gewicht' },
+  { value: 'reps_only', label: 'Nur Wiederholungen' },
+  { value: 'none', label: 'Getrennt' },
 ];
 
 export default function CreateExerciseScreen() {
@@ -248,7 +248,7 @@ export default function CreateExerciseScreen() {
           {sideMode === 'unilateral_split' ? (
             <View style={styles.fieldGroup}>
               <Text style={[styles.label, { color: tokens.ink }]}>
-                Standard-Kopplung (L | R)
+                Standard-Kopplung (Links & Rechts)
               </Text>
               <SegmentedSwitch
                 options={COUPLING_OPTIONS}

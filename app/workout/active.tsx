@@ -33,6 +33,9 @@ import {
   ActionButton,
   BilateralSetRow,
   BottomSheetShell,
+  CouplerButton,
+  ExerciseDetailSheet,
+  ExerciseThumbnail,
   HairlineCard,
   LOAD_MODE_LABELS,
   MuscleChip,
@@ -40,6 +43,7 @@ import {
   SplitSetRow,
   StickyRestTimer,
   type BottomSheetModalHandle as BottomSheetModal,
+  type ExerciseDetailSheetData,
 } from '@/components/ui';
 import type { LoadMode, SetType, SideMode, TimerKind } from '@/db/schema';
 import { MUSCLE_LABELS_DE } from '@/domain/muscles';
@@ -67,6 +71,7 @@ import {
   subscribeToIncomingCheers,
 } from '@/features/social/socialService';
 import { registerExercisePickerCallback } from '@/features/workouts/exercisePickerBridge';
+import { getExerciseDetails } from '@/features/workouts/exerciseRepo';
 import {
   cancelRestTimerNotification,
   playForegroundRestCompleteCue,
@@ -99,14 +104,14 @@ import { typography } from '@/theme/typography';
 
 const SIDE_OPTIONS: { value: SideMode; label: string }[] = [
   { value: 'bilateral', label: 'Beidseitig' },
-  { value: 'unilateral_split', label: 'L / R getrennt' },
+  { value: 'unilateral_split', label: 'Links & Rechts' },
 ];
 
-const LOAD_OPTIONS: { value: LoadMode; label: string }[] = [
-  { value: 'external_weight', label: 'kg' },
-  { value: 'weighted_bodyweight', label: '+kg' },
-  { value: 'bodyweight', label: 'BW' },
-  { value: 'assisted_bodyweight', label: '-kg' },
+const LOAD_OPTIONS: { value: LoadMode; label: string; accessibilityLabel?: string }[] = [
+  { value: 'external_weight', label: 'kg', accessibilityLabel: 'Externes Gewicht' },
+  { value: 'weighted_bodyweight', label: '+kg', accessibilityLabel: 'Eigengewicht + Zusatz' },
+  { value: 'bodyweight', label: 'BW', accessibilityLabel: 'Eigengewicht' },
+  { value: 'assisted_bodyweight', label: '-kg', accessibilityLabel: 'Unterstützt' },
 ];
 
 const SET_TYPE_CYCLE: Record<SetType, SetType> = {
@@ -135,6 +140,9 @@ export default function ActiveWorkoutScreen() {
 
   const optionsSheetRef = useRef<BottomSheetModal>(null);
   const restSheetRef = useRef<BottomSheetModal>(null);
+  const detailSheetRef = useRef<BottomSheetModal>(null);
+  const [detailExercise, setDetailExercise] =
+    useState<ExerciseDetailSheetData | null>(null);
 
   const [session, setSession] = useState<ActiveSessionDetail | null>(null);
   const [globalRest, setGlobalRest] = useState<GlobalRestDefaults>(
@@ -214,6 +222,56 @@ export default function ActiveWorkoutScreen() {
       }
     };
   }, [liveShared, session, userId]);
+
+  const openExerciseDetail = useCallback(
+    async (ex: ActiveExerciseDetail) => {
+      if (!userId) return;
+      const targetId =
+        ex.exerciseSource === 'catalog'
+          ? ex.catalogExerciseId
+          : ex.customExerciseId;
+      try {
+        const details = targetId
+          ? await getExerciseDetails(userId, ex.exerciseSource, targetId)
+          : null;
+        if (details) {
+          setDetailExercise({
+            id: details.id,
+            catalogExerciseId:
+              details.source === 'catalog' ? details.id : null,
+            nameDe: details.nameDe,
+            nameEn: details.nameEn,
+            equipment: details.equipment,
+            defaultLoadMode: details.defaultLoadMode,
+            primaryMuscles: details.primaryMuscles,
+            secondaryMuscles: details.secondaryMuscles,
+            gifUrl: details.gifUrl,
+            instructions:
+              details.instructionsDe.length > 0
+                ? details.instructionsDe
+                : details.instructionsEn,
+          });
+        } else {
+          setDetailExercise({
+            id: ex.catalogExerciseId ?? ex.customExerciseId ?? ex.id,
+            catalogExerciseId:
+              ex.exerciseSource === 'catalog' ? ex.catalogExerciseId : null,
+            nameDe: ex.exerciseNameSnapshot,
+            equipment: 'Allgemein',
+            defaultLoadMode: ex.loadMode,
+            primaryMuscles: ex.primaryMuscles,
+            secondaryMuscles: [],
+            gifUrl: ex.gifUrl,
+            instructions: [],
+          });
+        }
+        detailSheetRef.current?.present();
+      } catch {
+        // Ignore transient read error.
+      }
+    },
+    [userId],
+  );
 
   const handleToggleLiveShare = useCallback(async () => {
     if (!userId || !session || liveShareBusy) return;
@@ -725,24 +783,43 @@ export default function ActiveWorkoutScreen() {
               <View style={styles.exCard}>
                 {/* Exercise header */}
                 <View style={styles.exHeader}>
-                  <View style={styles.exTitleCol}>
-                    <Text style={[styles.exTitle, { color: tokens.inkBlack }]}>
-                      {ex.exerciseNameSnapshot}
-                    </Text>
-                    <Text style={[styles.monoMeta, { color: tokens.inkMuted }]}>
-                      Satz {progress.completedSets}/{progress.totalSets}
-                      {ex.volumeKg !== null
-                        ? ` · ${String(ex.volumeKg).replace('.', ',')} kg Vol.`
-                        : ''}
-                    </Text>
-                    {ex.primaryMuscles.length > 0 ? (
-                      <View style={styles.muscleRow}>
-                        {ex.primaryMuscles.slice(0, 3).map((m) => (
-                          <MuscleChip key={m} label={MUSCLE_LABELS_DE[m]} />
-                        ))}
-                      </View>
-                    ) : null}
-                  </View>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`Details und Muskelkarte für ${ex.exerciseNameSnapshot} anzeigen`}
+                    onPress={() => void openExerciseDetail(ex)}
+                    style={({ pressed }) => [
+                      styles.exHeaderTrigger,
+                      { opacity: pressed ? 0.78 : 1 },
+                    ]}
+                  >
+                    <ExerciseThumbnail
+                      catalogExerciseId={
+                        ex.exerciseSource === 'catalog'
+                          ? ex.catalogExerciseId
+                          : null
+                      }
+                      fallbackGifUrl={ex.gifUrl}
+                      size={46}
+                    />
+                    <View style={styles.exTitleCol}>
+                      <Text style={[styles.exTitle, { color: tokens.inkBlack }]}>
+                        {ex.exerciseNameSnapshot}
+                      </Text>
+                      <Text style={[styles.monoMeta, { color: tokens.inkMuted }]}>
+                        Satz {progress.completedSets}/{progress.totalSets}
+                        {ex.volumeKg !== null
+                          ? ` · ${String(ex.volumeKg).replace('.', ',')} kg Volumen`
+                          : ''}
+                      </Text>
+                      {ex.primaryMuscles.length > 0 ? (
+                        <View style={styles.muscleRow}>
+                          {ex.primaryMuscles.slice(0, 3).map((m) => (
+                            <MuscleChip key={m} label={MUSCLE_LABELS_DE[m]} />
+                          ))}
+                        </View>
+                      ) : null}
+                    </View>
+                  </Pressable>
 
                   <Pressable
                     accessibilityRole="button"
@@ -764,7 +841,24 @@ export default function ActiveWorkoutScreen() {
                   </Pressable>
                 </View>
 
-                {/* Bilateral ↔ L / R toggle + bulk copy priors */}
+                {/* Exercise-level unilateral coupling control directly under the name */}
+                {ex.sideMode === 'unilateral_split' ? (
+                  <View style={styles.couplingHeaderRow}>
+                    <Text style={[styles.caption, { color: tokens.inkMuted }]}>
+                      Kopplung
+                    </Text>
+                    <CouplerButton
+                      mode={ex.couplingMode}
+                      onPress={() =>
+                        void updateSessionExerciseConfig(userId!, ex.id, {
+                          couplingMode: nextCouplingMode(ex.couplingMode),
+                        }).then(reload)
+                      }
+                    />
+                  </View>
+                ) : null}
+
+                {/* Bilateral ↔ Links & Rechts toggle + bulk copy priors */}
                 <SegmentedSwitch
                   options={SIDE_OPTIONS}
                   value={ex.sideMode}
@@ -827,7 +921,6 @@ export default function ActiveWorkoutScreen() {
                           setNumber={setNumber}
                           setType={left.setType}
                           loadMode={ex.loadMode}
-                          couplingMode={ex.couplingMode}
                           resolvedRestSeconds={restSec}
                           left={left}
                           right={right}
@@ -838,11 +931,6 @@ export default function ActiveWorkoutScreen() {
                               setNumber,
                               { setType: SET_TYPE_CYCLE[left.setType] },
                             ).then(reload)
-                          }
-                          onCycleCoupling={() =>
-                            void updateSessionExerciseConfig(userId!, ex.id, {
-                              couplingMode: nextCouplingMode(ex.couplingMode),
-                            }).then(reload)
                           }
                           onPressRestChip={() => {
                             setRestTarget({
@@ -1109,7 +1197,7 @@ export default function ActiveWorkoutScreen() {
                 >
                   <Text style={[styles.stepperChipText, { color: tokens.ink }]}>
                     {delta > 0 ? `+${String(delta).replace('.', ',')}` : String(delta).replace('.', ',')}
-                    {focusedField.field === 'weightKg' ? ' kg' : ' Wdh'}
+                    {focusedField.field === 'weightKg' ? ' kg' : ' Wdh.'}
                   </Text>
                 </Pressable>
               ))}
@@ -1170,7 +1258,7 @@ export default function ActiveWorkoutScreen() {
           <View style={styles.sheetBody}>
             <View style={styles.sheetGroup}>
               <Text style={[styles.caption, { color: tokens.inkMuted }]}>
-                Lastmodus ({LOAD_MODE_LABELS[sheetEx.loadMode].label})
+                Lastmodus · {LOAD_MODE_LABELS[sheetEx.loadMode].label}
               </Text>
               <SegmentedSwitch
                 options={LOAD_OPTIONS}
@@ -1220,7 +1308,7 @@ export default function ActiveWorkoutScreen() {
             {sheetEx.sideMode === 'unilateral_split' ? (
               <View style={styles.sheetGroup}>
                 <Text style={[styles.caption, { color: tokens.inkMuted }]}>
-                  Seitenwechsel-Pause (L → R, 0s = aus)
+                  Seitenwechsel-Pause
                 </Text>
                 <View style={styles.restAdjustRow}>
                   <ActionButton
@@ -1367,6 +1455,11 @@ export default function ActiveWorkoutScreen() {
           </View>
         ) : null}
       </BottomSheetShell>
+
+      <ExerciseDetailSheet
+        ref={detailSheetRef}
+        exercise={detailExercise}
+      />
     </View>
   );
 }
@@ -1426,6 +1519,12 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: spacing.xs,
   },
+  exHeaderTrigger: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: spacing.sm,
+  },
   exTitleCol: {
     flex: 1,
     gap: 2,
@@ -1438,6 +1537,12 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     gap: 4,
     marginTop: 2,
+  },
+  couplingHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.xs,
   },
   iconBtn: {
     width: MIN_TOUCH_TARGET,

@@ -238,7 +238,7 @@ export default function StoryCreateScreen() {
 
   const handlePublish = useCallback(async () => {
     if (!userId || !isConfigured) {
-      setErrorMsg('Stories benötigen eine konfigurierte Supabase-Verbindung.');
+      setErrorMsg('Stories benötigen eine aktive Online-Verbindung.');
       return;
     }
     if (storyType === 'photo' && !photoUri) {
@@ -320,7 +320,7 @@ export default function StoryCreateScreen() {
         <StatusBanner
           variant="info"
           label="Offline-Modus"
-          description="24h-Stories werden nur im privaten Freundeskreis über Supabase geteilt."
+          description="24-Stunden-Stories benötigen eine Online-Verbindung."
         />
       ) : null}
 
@@ -338,7 +338,7 @@ export default function StoryCreateScreen() {
           variant="accent"
           icon={CheckCircle2}
           label="Training übernommen"
-          description={`Sticker für „${workoutSticker.title}“ und die 15-Muskelgruppen-Karte sind bereit.`}
+          description={`Sticker für „${workoutSticker.title}“ sind bereit.`}
         />
       ) : null}
 
@@ -378,7 +378,7 @@ export default function StoryCreateScreen() {
             ]}
           >
             <Text style={[styles.badgeText, { color: tokens.ink }]}>
-              24 STD. · NUR FREUNDE
+              24 Stunden · Nur Freunde
             </Text>
           </View>
         </View>
@@ -439,7 +439,7 @@ export default function StoryCreateScreen() {
         <HairlineCard>
           <View style={styles.cardSection}>
             <Text style={[styles.sectionLabel, { color: tokens.inkSecondary }]}>
-              FOTO (PRIVATER SPEICHER · MAX. 5 MB)
+              Foto
             </Text>
             <View style={styles.photoBtnRow}>
               <View style={styles.flexOne}>
@@ -602,7 +602,7 @@ export default function StoryCreateScreen() {
       <ActionButton
         variant="primary"
         icon={Send}
-        label={submitting ? 'Wird geteilt…' : 'Story posten (24h)'}
+        label={submitting ? 'Wird geteilt…' : 'Story posten'}
         loading={submitting}
         disabled={submitting || !isConfigured}
         onPress={() => void handlePublish()}

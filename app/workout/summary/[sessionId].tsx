@@ -11,10 +11,8 @@ import {
   StatusBanner,
   WorkoutShareCard,
 } from '@/components/ui';
-import { formatWorkoutShareText } from '@/domain/streaks/streaks';
 import { formatRestDuration } from '@/domain/workouts/prAndVolume';
 import { useAuth } from '@/features/auth/AuthProvider';
-import { getStreakSnapshot } from '@/features/streaks/streakRepo';
 import {
   getSessionSummary,
   type SessionSummaryDetail,
@@ -22,6 +20,29 @@ import {
 import { SCREEN_MARGIN, spacing } from '@/theme/tokens';
 import { useTheme } from '@/theme/ThemeProvider';
 import { typography } from '@/theme/typography';
+
+function formatWorkoutShareText(input: {
+  title: string;
+  logicalDate: string;
+  durationSec: number;
+  totalVolumeKg: number;
+  exerciseCount: number;
+  totalPrCount: number;
+}): string {
+  const volumeLabel = String(Math.round(input.totalVolumeKg * 10) / 10).replace(
+    '.',
+    ',',
+  );
+  const safeSec = Math.max(0, Math.floor(input.durationSec));
+  const mins = Math.floor(safeSec / 60);
+  const secs = safeSec % 60;
+  const durationLabel = `${mins}:${String(secs).padStart(2, '0')} Minuten`;
+  return [
+    `Fitpingi · ${input.title} (${input.logicalDate})`,
+    `Dauer: ${durationLabel} · Übungen: ${input.exerciseCount}`,
+    `Volumen: ${volumeLabel} kg · Bestleistungen: ${input.totalPrCount}`,
+  ].join('\n');
+}
 
 export default function WorkoutSummaryScreen() {
   const { tokens } = useTheme();
@@ -31,7 +52,6 @@ export default function WorkoutSummaryScreen() {
 
   const shareCardRef = useRef<ViewShotRef | null>(null);
   const [summary, setSummary] = useState<SessionSummaryDetail | null>(null);
-  const [trainingStreakDays, setTrainingStreakDays] = useState(0);
   const [isSharing, setIsSharing] = useState(false);
   const [shareError, setShareError] = useState<string | null>(null);
 
@@ -39,13 +59,9 @@ export default function WorkoutSummaryScreen() {
     useCallback(() => {
       if (!userId || !sessionId) return;
       let active = true;
-      void Promise.all([
-        getSessionSummary(userId, sessionId),
-        getStreakSnapshot(userId).catch(() => null),
-      ]).then(([loadedSummary, streak]) => {
+      void getSessionSummary(userId, sessionId).then((loadedSummary) => {
         if (!active) return;
         setSummary(loadedSummary);
-        setTrainingStreakDays(streak?.training.currentStreakDays ?? 0);
       });
       return () => {
         active = false;
@@ -64,7 +80,6 @@ export default function WorkoutSummaryScreen() {
       totalVolumeKg: summary.totalVolumeKg,
       exerciseCount: summary.exerciseCount,
       totalPrCount: summary.totalPrCount,
-      trainingStreakDays,
     });
 
     try {
@@ -87,7 +102,7 @@ export default function WorkoutSummaryScreen() {
     } finally {
       setIsSharing(false);
     }
-  }, [summary, trainingStreakDays]);
+  }, [summary]);
 
   if (!summary) {
     return (
@@ -124,8 +139,11 @@ export default function WorkoutSummaryScreen() {
         <StatusBanner
           variant="accent"
           icon={Trophy}
-          label={`${summary.totalPrCount} neue persönliche Bestleistung(en)`}
-          description="Warmup-Sätze ausgeschlossen · bei L | R zählt die beste Einzelseite."
+          label={
+            summary.totalPrCount === 1
+              ? '1 neue persönliche Bestleistung'
+              : `${summary.totalPrCount} neue persönliche Bestleistungen`
+          }
         />
       ) : null}
 
@@ -141,10 +159,7 @@ export default function WorkoutSummaryScreen() {
         ref={shareCardRef}
         options={{ format: 'png', quality: 1, result: 'tmpfile' }}
       >
-        <WorkoutShareCard
-          summary={summary}
-          trainingStreakDays={trainingStreakDays}
-        />
+        <WorkoutShareCard summary={summary} />
       </ViewShot>
 
       <ActionButton
@@ -159,7 +174,7 @@ export default function WorkoutSummaryScreen() {
       <ActionButton
         variant="secondary"
         icon={Sparkles}
-        label="Als Story teilen (24h)"
+        label="Als Story teilen"
         onPress={() =>
           router.push({
             pathname: '/social/story-create',
@@ -189,7 +204,7 @@ export default function WorkoutSummaryScreen() {
             </View>
             <View style={styles.exBottom}>
               <Text style={[styles.monoMeta, { color: tokens.inkMuted }]}>
-                {ex.sideMode === 'unilateral_split' ? 'L | R getrennt' : 'Beidseitig'}
+                {ex.sideMode === 'unilateral_split' ? 'Links & Rechts' : 'Beidseitig'}
                 {ex.volumeKg !== null
                   ? ` · ${String(ex.volumeKg).replace('.', ',')} kg`
                   : ''}

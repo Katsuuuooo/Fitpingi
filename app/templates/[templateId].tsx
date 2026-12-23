@@ -6,7 +6,7 @@ import {
   Plus,
   Trash2,
 } from 'lucide-react-native';
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import {
   Alert,
   Pressable,
@@ -20,9 +20,13 @@ import {
 import {
   ActionButton,
   CouplerButton,
+  ExerciseDetailSheet,
+  ExerciseThumbnail,
   HairlineCard,
   SegmentedSwitch,
   SetTypeBadge,
+  type BottomSheetModalHandle as BottomSheetModal,
+  type ExerciseDetailSheetData,
 } from '@/components/ui';
 import type { LoadMode, SetType, SideMode } from '@/db/schema';
 import { MUSCLE_LABELS_DE } from '@/domain/muscles';
@@ -30,6 +34,7 @@ import { nextCouplingMode } from '@/domain/workouts/couplingState';
 import { formatRestDuration } from '@/domain/workouts/prAndVolume';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { registerExercisePickerCallback } from '@/features/workouts/exercisePickerBridge';
+import { getExerciseDetails } from '@/features/workouts/exerciseRepo';
 import {
   addExerciseToTemplate,
   addTemplateSet,
@@ -51,14 +56,14 @@ import { typography } from '@/theme/typography';
 
 const SIDE_OPTIONS: { value: SideMode; label: string }[] = [
   { value: 'bilateral', label: 'Beidseitig' },
-  { value: 'unilateral_split', label: 'L / R getrennt' },
+  { value: 'unilateral_split', label: 'Links & Rechts' },
 ];
 
-const LOAD_OPTIONS: { value: LoadMode; label: string }[] = [
-  { value: 'external_weight', label: 'kg' },
-  { value: 'weighted_bodyweight', label: '+kg' },
-  { value: 'bodyweight', label: 'BW' },
-  { value: 'assisted_bodyweight', label: '-kg' },
+const LOAD_OPTIONS: { value: LoadMode; label: string; accessibilityLabel?: string }[] = [
+  { value: 'external_weight', label: 'kg', accessibilityLabel: 'Externes Gewicht' },
+  { value: 'weighted_bodyweight', label: '+kg', accessibilityLabel: 'Eigengewicht + Zusatz' },
+  { value: 'bodyweight', label: 'BW', accessibilityLabel: 'Eigengewicht' },
+  { value: 'assisted_bodyweight', label: '-kg', accessibilityLabel: 'Unterstützt' },
 ];
 
 const SET_TYPE_CYCLE: Record<SetType, SetType> = {
@@ -97,6 +102,9 @@ export default function TemplateEditorScreen() {
   const router = useRouter();
   const { templateId } = useLocalSearchParams<{ templateId: string }>();
 
+  const detailSheetRef = useRef<BottomSheetModal>(null);
+  const [detailExercise, setDetailExercise] =
+    useState<ExerciseDetailSheetData | null>(null);
   const [tpl, setTpl] = useState<TemplateWithDetails | null>(null);
   const [titleDraft, setTitleDraft] = useState('');
   const [busy, setBusy] = useState(false);
@@ -119,6 +127,52 @@ export default function TemplateEditorScreen() {
       void reload();
     }, [reload]),
   );
+
+  const openExerciseDetail = async (ex: TemplateExerciseDetail) => {
+    if (!userId) return;
+    const targetId =
+      ex.exerciseSource === 'catalog'
+        ? ex.catalogExerciseId
+        : ex.customExerciseId;
+    try {
+      const details = targetId
+        ? await getExerciseDetails(userId, ex.exerciseSource, targetId)
+        : null;
+      if (details) {
+        setDetailExercise({
+          id: details.id,
+          catalogExerciseId: details.source === 'catalog' ? details.id : null,
+          nameDe: details.nameDe,
+          nameEn: details.nameEn,
+          equipment: details.equipment,
+          defaultLoadMode: details.defaultLoadMode,
+          primaryMuscles: details.primaryMuscles,
+          secondaryMuscles: details.secondaryMuscles,
+          gifUrl: details.gifUrl,
+          instructions:
+            details.instructionsDe.length > 0
+              ? details.instructionsDe
+              : details.instructionsEn,
+        });
+      } else {
+        setDetailExercise({
+          id: ex.catalogExerciseId ?? ex.customExerciseId ?? ex.id,
+          catalogExerciseId:
+            ex.exerciseSource === 'catalog' ? ex.catalogExerciseId : null,
+          nameDe: ex.exerciseName,
+          equipment: 'Allgemein',
+          defaultLoadMode: ex.defaultLoadMode,
+          primaryMuscles: ex.primaryMuscles,
+          secondaryMuscles: [],
+          gifUrl: ex.gifUrl,
+          instructions: [],
+        });
+      }
+      detailSheetRef.current?.present();
+    } catch {
+      // Ignore transient read error.
+    }
+  };
 
   const handleSaveTitle = async () => {
     if (!userId || !tpl) return;
@@ -235,16 +289,35 @@ export default function TemplateEditorScreen() {
           <HairlineCard key={ex.id} padding="compact">
             <View style={styles.exBlock}>
               <View style={styles.exHeader}>
-                <View style={styles.exTitleCol}>
-                  <Text style={[styles.exName, { color: tokens.inkBlack }]}>
-                    {ex.exerciseName}
-                  </Text>
-                  <Text style={[styles.caption, { color: tokens.inkMuted }]}>
-                    {ex.primaryMuscles
-                      .map((m) => MUSCLE_LABELS_DE[m])
-                      .join(' · ') || 'Allgemein'}
-                  </Text>
-                </View>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Details und Muskelkarte für ${ex.exerciseName} anzeigen`}
+                  onPress={() => void openExerciseDetail(ex)}
+                  style={({ pressed }) => [
+                    styles.exHeaderTrigger,
+                    { opacity: pressed ? 0.78 : 1 },
+                  ]}
+                >
+                  <ExerciseThumbnail
+                    catalogExerciseId={
+                      ex.exerciseSource === 'catalog'
+                        ? ex.catalogExerciseId
+                        : null
+                    }
+                    fallbackGifUrl={ex.gifUrl}
+                    size={44}
+                  />
+                  <View style={styles.exTitleCol}>
+                    <Text style={[styles.exName, { color: tokens.inkBlack }]}>
+                      {ex.exerciseName}
+                    </Text>
+                    <Text style={[styles.caption, { color: tokens.inkMuted }]}>
+                      {ex.primaryMuscles
+                        .map((m) => MUSCLE_LABELS_DE[m])
+                        .join(' · ') || 'Allgemein'}
+                    </Text>
+                  </View>
+                </Pressable>
 
                 <View style={styles.exActions}>
                   <Pressable
@@ -285,6 +358,24 @@ export default function TemplateEditorScreen() {
                 </View>
               </View>
 
+              {ex.defaultSideMode === 'unilateral_split' ? (
+                <View style={styles.couplingHeaderRow}>
+                  <Text style={[styles.caption, { color: tokens.inkMuted }]}>
+                    Kopplung
+                  </Text>
+                  <CouplerButton
+                    mode={ex.defaultCouplingMode}
+                    onPress={() =>
+                      void updateTemplateExerciseConfig(userId!, ex.id, {
+                        defaultCouplingMode: nextCouplingMode(
+                          ex.defaultCouplingMode,
+                        ),
+                      }).then(reload)
+                    }
+                  />
+                </View>
+              ) : null}
+
               <SegmentedSwitch
                 options={SIDE_OPTIONS}
                 value={ex.defaultSideMode}
@@ -306,70 +397,52 @@ export default function TemplateEditorScreen() {
               />
 
               {ex.defaultSideMode === 'unilateral_split' ? (
-                <View style={styles.splitConfigRow}>
-                  <View style={{ flex: 1 }}>
-                    <Text style={[styles.caption, { color: tokens.inkMuted }]}>
-                      Standard-Kopplung
-                    </Text>
-                    <CouplerButton
-                      mode={ex.defaultCouplingMode}
-                      stacked
+                <View style={styles.restRow}>
+                  <Text style={[styles.caption, { color: tokens.inkSecondary }]}>
+                    Seitenwechsel-Pause
+                  </Text>
+                  <View style={styles.stepperRow}>
+                    <Pressable
+                      accessibilityRole="button"
                       onPress={() =>
                         void updateTemplateExerciseConfig(userId!, ex.id, {
-                          defaultCouplingMode: nextCouplingMode(
-                            ex.defaultCouplingMode,
+                          sideSwitchRestSeconds: Math.max(
+                            0,
+                            ex.sideSwitchRestSeconds - 15,
                           ),
                         }).then(reload)
                       }
-                    />
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Text style={[styles.caption, { color: tokens.inkMuted }]}>
-                      Seitenwechsel-Pause
+                      style={[
+                        styles.stepBtn,
+                        {
+                          backgroundColor: tokens.inset,
+                          borderColor: tokens.hairlineStrong,
+                        },
+                      ]}
+                    >
+                      <Minus size={14} color={tokens.ink} />
+                    </Pressable>
+                    <Text style={[styles.monoVal, { color: tokens.ink }]}>
+                      {ex.sideSwitchRestSeconds}s
                     </Text>
-                    <View style={styles.stepperRow}>
-                      <Pressable
-                        accessibilityRole="button"
-                        onPress={() =>
-                          void updateTemplateExerciseConfig(userId!, ex.id, {
-                            sideSwitchRestSeconds: Math.max(
-                              0,
-                              ex.sideSwitchRestSeconds - 15,
-                            ),
-                          }).then(reload)
-                        }
-                        style={[
-                          styles.stepBtn,
-                          {
-                            backgroundColor: tokens.inset,
-                            borderColor: tokens.hairlineStrong,
-                          },
-                        ]}
-                      >
-                        <Minus size={14} color={tokens.ink} />
-                      </Pressable>
-                      <Text style={[styles.monoVal, { color: tokens.ink }]}>
-                        {ex.sideSwitchRestSeconds}s
-                      </Text>
-                      <Pressable
-                        accessibilityRole="button"
-                        onPress={() =>
-                          void updateTemplateExerciseConfig(userId!, ex.id, {
-                            sideSwitchRestSeconds:
-                              ex.sideSwitchRestSeconds + 15,
-                          }).then(reload)
-                        }
-                        style={[
-                          styles.stepBtn,
-                          {
-                            backgroundColor: tokens.inset,
-                            borderColor: tokens.hairlineStrong,
-                          },
-                        ]}
-                      >
-                        <Plus size={14} color={tokens.ink} />
-                      </Pressable>
-                    </View>
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={() =>
+                        void updateTemplateExerciseConfig(userId!, ex.id, {
+                          sideSwitchRestSeconds:
+                            ex.sideSwitchRestSeconds + 15,
+                        }).then(reload)
+                      }
+                      style={[
+                        styles.stepBtn,
+                        {
+                          backgroundColor: tokens.inset,
+                          borderColor: tokens.hairlineStrong,
+                        },
+                      ]}
+                    >
+                      <Plus size={14} color={tokens.ink} />
+                    </Pressable>
                   </View>
                 </View>
               ) : null}
@@ -377,7 +450,7 @@ export default function TemplateEditorScreen() {
               {/* Rest time stepper */}
               <View style={styles.restRow}>
                 <Text style={[styles.caption, { color: tokens.inkSecondary }]}>
-                  Satzpause (leer = Standard)
+                  Satzpause
                 </Text>
                 <View style={styles.stepperRow}>
                   <Pressable
@@ -447,7 +520,7 @@ export default function TemplateEditorScreen() {
                       }
                     />
                     <Text style={[styles.monoMeta, { color: tokens.inkMuted }]}>
-                      {ex.defaultSideMode === 'unilateral_split' ? 'L | R' : 'Beid.'}
+                      {ex.defaultSideMode === 'unilateral_split' ? 'Links & Rechts' : 'Beidseitig'}
                     </Text>
                     <View style={styles.stepperRow}>
                       <Pressable
@@ -476,7 +549,7 @@ export default function TemplateEditorScreen() {
                         <Minus size={14} color={tokens.ink} />
                       </Pressable>
                       <Text style={[styles.monoVal, { color: tokens.ink }]}>
-                        {b.targetReps ?? '—'} Wdh
+                        {b.targetReps ?? '—'} Wdh.
                       </Text>
                       <Pressable
                         accessibilityRole="button"
@@ -572,6 +645,11 @@ export default function TemplateEditorScreen() {
           Vorlage löschen
         </Text>
       </Pressable>
+
+      <ExerciseDetailSheet
+        ref={detailSheetRef}
+        exercise={detailExercise}
+      />
     </ScrollView>
   );
 }
@@ -607,6 +685,12 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: spacing.xs,
   },
+  exHeaderTrigger: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
   exTitleCol: {
     flex: 1,
     gap: 2,
@@ -624,10 +708,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  splitConfigRow: {
+  couplingHeaderRow: {
     flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
     gap: spacing.xs,
-    alignItems: 'flex-end',
   },
   restRow: {
     flexDirection: 'row',

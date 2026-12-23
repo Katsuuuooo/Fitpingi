@@ -50,6 +50,7 @@
           "enableBackgroundPlayback": false
         }
       ],
+      "expo-video",
       [
         "expo-camera",
         {

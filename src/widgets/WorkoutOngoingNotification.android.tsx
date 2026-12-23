@@ -68,7 +68,7 @@ const WorkoutOngoingNotificationLayout = (
             color={muted}
             maxLines={1}
             overflow="ellipsis"
-            style={{ fontSize: 12, fontFamily: 'monospace' }}
+            style={{ fontSize: 12 }}
           >
             {props.setProgressLabel}
             {sideSuffix} · {props.targetLabel}
@@ -76,7 +76,7 @@ const WorkoutOngoingNotificationLayout = (
         </Column>
         <Text
           color={accent}
-          style={{ fontSize: 12, fontWeight: '600', fontFamily: 'monospace' }}
+          style={{ fontSize: 12, fontWeight: '600' }}
         >
           {timerText}
         </Text>
@@ -102,7 +102,7 @@ const WorkoutOngoingNotificationLayout = (
           </Text>
           <Text
             color={muted}
-            style={{ fontSize: 11, fontFamily: 'monospace' }}
+            style={{ fontSize: 11 }}
           >
             {props.setProgressLabel}
             {sideSuffix}
@@ -122,7 +122,7 @@ const WorkoutOngoingNotificationLayout = (
 
         <Text
           color={muted}
-          style={{ fontSize: 13, fontFamily: 'monospace' }}
+          style={{ fontSize: 13 }}
         >
           {props.targetLabel}
         </Text>
@@ -131,7 +131,7 @@ const WorkoutOngoingNotificationLayout = (
 
         <Text
           color={accent}
-          style={{ fontSize: 13, fontWeight: '600', fontFamily: 'monospace' }}
+          style={{ fontSize: 13, fontWeight: '600' }}
         >
           {timerText}
         </Text>

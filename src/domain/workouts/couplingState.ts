@@ -19,22 +19,22 @@ export interface CouplingUiMeta {
 
 export const COUPLING_UI_META: Readonly<Record<CouplingMode, CouplingUiMeta>> = {
   both: {
-    label: 'kg+Wdh',
+    label: 'Beides gekoppelt',
     accessibilityLabel: 'Kopplung: Gewicht und Wiederholungen gekoppelt',
     isCoupled: true,
   },
   weight_only: {
-    label: 'nur kg',
+    label: 'Nur Gewicht',
     accessibilityLabel: 'Kopplung: nur Gewicht gekoppelt',
     isCoupled: true,
   },
   reps_only: {
-    label: 'nur Wdh',
+    label: 'Nur Wiederholungen',
     accessibilityLabel: 'Kopplung: nur Wiederholungen gekoppelt',
     isCoupled: true,
   },
   none: {
-    label: 'Aus',
+    label: 'Getrennt',
     accessibilityLabel: 'Kopplung: aus, Seiten unabhängig',
     isCoupled: false,
   },

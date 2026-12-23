@@ -2,6 +2,10 @@ export type ThemePreference = 'system' | 'light' | 'dark';
 
 export const DEFAULT_THEME_PREFERENCE: ThemePreference = 'system';
 
+export type ExerciseMediaSource = 'repdb' | 'movekit';
+
+export const DEFAULT_EXERCISE_MEDIA_SOURCE: ExerciseMediaSource = 'repdb';
+
 export const STORAGE_IDS = {
   appPrefs: 'fitpingi.app-prefs',
   userState: 'fitpingi.user-state',
@@ -16,6 +20,7 @@ export const MMKV_KEYS = {
   appPrefs: {
     hueAngle: 'hueAngle',
     themePreference: 'themePreference',
+    exerciseMediaSource: 'exerciseMediaSource',
   },
   userState: {
     activeUserId: 'activeUserId',
@@ -51,4 +56,10 @@ export const TRACKING_USER_STATE_KEYS = [
 
 export function isThemePreference(value: unknown): value is ThemePreference {
   return value === 'system' || value === 'light' || value === 'dark';
+}
+
+export function isExerciseMediaSource(
+  value: unknown,
+): value is ExerciseMediaSource {
+  return value === 'repdb' || value === 'movekit';
 }

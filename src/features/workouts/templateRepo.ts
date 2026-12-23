@@ -49,6 +49,7 @@ export interface TemplateExerciseDetail {
   customExerciseId: string | null;
   exerciseName: string;
   primaryMuscles: MuscleGroup15[];
+  gifUrl: string | null;
   sortOrder: number;
   defaultLoadMode: LoadMode;
   defaultSideMode: SideMode;
@@ -314,7 +315,7 @@ export async function getTemplateWithDetails(
 
   const catInfo = new Map<
     string,
-    { nameDe: string; muscles: MuscleGroup15[] }
+    { nameDe: string; muscles: MuscleGroup15[]; gifUrl: string | null }
   >();
   if (catalogIds.length > 0) {
     const joined = await db
@@ -322,6 +323,7 @@ export async function getTemplateWithDetails(
         id: exerciseCatalog.id,
         nameDe: exerciseTranslationsDe.nameDe,
         primaryMusclesJson: exerciseCatalog.primaryMusclesJson,
+        gifUrl: exerciseCatalog.gifUrl,
       })
       .from(exerciseCatalog)
       .innerJoin(
@@ -333,6 +335,7 @@ export async function getTemplateWithDetails(
       catInfo.set(r.id, {
         nameDe: r.nameDe,
         muscles: parseMuscles(r.primaryMusclesJson),
+        gifUrl: r.gifUrl ?? null,
       });
     }
   }
@@ -382,12 +385,15 @@ export async function getTemplateWithDetails(
     isArchived: tpl.isArchived,
     updatedAt: tpl.updatedAt,
     exercises: exRows.map((e) => {
-      const info =
+      const cat =
         e.exerciseSource === 'catalog' && e.catalogExerciseId
           ? catInfo.get(e.catalogExerciseId)
-          : e.customExerciseId
-            ? custInfo.get(e.customExerciseId)
-            : undefined;
+          : undefined;
+      const cust =
+        e.exerciseSource !== 'catalog' && e.customExerciseId
+          ? custInfo.get(e.customExerciseId)
+          : undefined;
+      const info = cat ?? cust;
       return {
         id: e.id,
         templateId: e.templateId,
@@ -396,6 +402,7 @@ export async function getTemplateWithDetails(
         customExerciseId: e.customExerciseId ?? null,
         exerciseName: info?.nameDe ?? 'Übung',
         primaryMuscles: info?.muscles ?? [],
+        gifUrl: cat?.gifUrl ?? null,
         sortOrder: e.sortOrder,
         defaultLoadMode: e.defaultLoadMode,
         defaultSideMode: e.defaultSideMode,

@@ -215,16 +215,15 @@ export default function AiParseScreen() {
               </Text>
             </View>
             <Text style={[styles.bodySm, { color: tokens.ink }]}>
-              Wenn du eine Mahlzeit per Freitext beschreibst, wird dein Text über
-              eine geschützte Supabase Edge Function an Google Gemini
-              (gemini-3.5-flash-lite, Paid Tier, store: false) übertragen, um
-              eine strukturierte Nährwertschätzung zu berechnen.
+              Wenn du eine Mahlzeit per Freitext beschreibst, wird dein Text
+              verschlüsselt an Google Gemini übertragen, um eine
+              Nährwertschätzung zu berechnen.
             </Text>
             <Text style={[styles.bodySm, { color: tokens.inkSecondary }]}>
-              Es werden keine rohen Eingaben in Datenbank oder Logs gespeichert.
-              Alle Ergebnisse sind als KI-Schätzung markiert und werden erst
-              nach deiner Bestätigung gespeichert. Du kannst diese Einwilligung
-              jederzeit in den Einstellungen widerrufen.
+              Es werden keine rohen Eingaben gespeichert. Alle Ergebnisse sind
+              als KI-Schätzung markiert und werden erst nach deiner Bestätigung
+              übernommen. Du kannst diese Einwilligung jederzeit in den
+              Einstellungen widerrufen.
             </Text>
             <ActionButton
               variant="primary"
@@ -287,13 +286,13 @@ export default function AiParseScreen() {
             ]}
           />
           <Text style={[styles.monoCaption, { color: tokens.inkMuted }]}>
-            {freeText.length} / 500 Zeichen · store: false
+            {freeText.length} / 500 Zeichen
           </Text>
 
           <View style={styles.twoCol}>
             <View style={[styles.fieldGroup, styles.flexOne]}>
               <Text style={[styles.fieldLabel, { color: tokens.ink }]}>
-                Datum (JJJJ-MM-TT)
+                Datum
               </Text>
               <TextInput
                 value={dateText}
@@ -459,9 +458,9 @@ export default function AiParseScreen() {
                   </View>
                 </View>
 
-                <View style={styles.threeCol}>
+                <View style={styles.twoCol}>
                   <View style={[styles.fieldGroup, styles.flexOne]}>
-                    <Text style={[styles.fieldLabel, { color: tokens.ink }]}>P (g)</Text>
+                    <Text style={[styles.fieldLabel, { color: tokens.ink }]}>Protein (g)</Text>
                     <TextInput
                       value={draft.proteinText}
                       onChangeText={(val) => updateDraft(draft.id, { proteinText: val })}
@@ -477,23 +476,7 @@ export default function AiParseScreen() {
                     />
                   </View>
                   <View style={[styles.fieldGroup, styles.flexOne]}>
-                    <Text style={[styles.fieldLabel, { color: tokens.ink }]}>K (g)</Text>
-                    <TextInput
-                      value={draft.carbsText}
-                      onChangeText={(val) => updateDraft(draft.id, { carbsText: val })}
-                      keyboardType="decimal-pad"
-                      style={[
-                        styles.monoInput,
-                        {
-                          backgroundColor: tokens.inset,
-                          borderColor: tokens.hairlineStrong,
-                          color: tokens.inkBlack,
-                        },
-                      ]}
-                    />
-                  </View>
-                  <View style={[styles.fieldGroup, styles.flexOne]}>
-                    <Text style={[styles.fieldLabel, { color: tokens.ink }]}>F (g)</Text>
+                    <Text style={[styles.fieldLabel, { color: tokens.ink }]}>Fett (g)</Text>
                     <TextInput
                       value={draft.fatText}
                       onChangeText={(val) => updateDraft(draft.id, { fatText: val })}
@@ -508,6 +491,23 @@ export default function AiParseScreen() {
                       ]}
                     />
                   </View>
+                </View>
+
+                <View style={styles.fieldGroup}>
+                  <Text style={[styles.fieldLabel, { color: tokens.ink }]}>Kohlenhydrate (g)</Text>
+                  <TextInput
+                    value={draft.carbsText}
+                    onChangeText={(val) => updateDraft(draft.id, { carbsText: val })}
+                    keyboardType="decimal-pad"
+                    style={[
+                      styles.monoInput,
+                      {
+                        backgroundColor: tokens.inset,
+                        borderColor: tokens.hairlineStrong,
+                        color: tokens.inkBlack,
+                      },
+                    ]}
+                  />
                 </View>
 
                 <Pressable
@@ -627,10 +627,6 @@ const styles = StyleSheet.create({
     ...typography.caption,
   },
   twoCol: {
-    flexDirection: 'row',
-    gap: spacing.xs,
-  },
-  threeCol: {
     flexDirection: 'row',
     gap: spacing.xs,
   },
