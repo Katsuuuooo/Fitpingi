@@ -154,7 +154,7 @@ export async function upsertOwnSocialProfile(
   const normalizedHandle = normalizeSocialHandle(input.handle);
   if (!normalizedHandle) {
     throw new Error(
-      'Ungültiger Handle (3–24 Zeichen, nur Kleinbuchstaben, Ziffern und _).',
+      'Ungültiger Benutzername (3–24 Zeichen, nur Kleinbuchstaben, Ziffern und _).',
     );
   }
   const cleanDisplayName = input.displayName.trim();
@@ -187,7 +187,7 @@ export async function upsertOwnSocialProfile(
 
   if (error) {
     if (error.code === '23505') {
-      throw new Error('Dieser @Handle ist bereits vergeben.');
+      throw new Error('Dieser Benutzername ist bereits vergeben.');
     }
     throw new Error(error.message);
   }
@@ -229,7 +229,7 @@ export async function searchFriendCandidate(
   }
   const clean = parseFriendLookupQuery(rawQuery);
   if (!clean) {
-    throw new Error('Bitte gib einen gültigen @Handle oder Einladungs-Code ein.');
+    throw new Error('Bitte gib einen gültigen Benutzernamen oder Einladungs-Code ein.');
   }
 
   const { data, error } = await supabase.rpc(
@@ -669,7 +669,7 @@ export async function setLiveWorkoutSharingEnabled(
   const privacy = getSocialPrivacyJson();
   if (!privacy.handle) {
     throw new Error(
-      'Richte zuerst im Tab „Freunde“ unter „Freigaben“ deinen @Handle ein.',
+      'Richte zuerst im Tab „Freunde“ unter „Freigaben“ deinen Benutzernamen ein.',
     );
   }
 

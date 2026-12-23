@@ -258,7 +258,7 @@ export default function SocialScreen() {
       setBanner({
         variant: 'success',
         label: 'Freigaben gespeichert',
-        description: `Dein Handle @${saved.handle} und deine Opt-in-Freigaben sind aktualisiert.`,
+        description: `Dein Benutzername @${saved.handle} und deine Opt-in-Freigaben sind aktualisiert.`,
       });
     } catch (err: unknown) {
       setBanner({
@@ -497,16 +497,16 @@ export default function SocialScreen() {
                 color={tokens.accent.accentText}
               />
               <Text style={[styles.cardTitle, { color: tokens.inkBlack }]}>
-                @Handle einrichten
+                Benutzername einrichten
               </Text>
             </View>
             <Text style={[styles.bodySm, { color: tokens.inkSecondary }]}>
-              Lege deinen privaten Handle fest, um Freunde einzuladen. Alle
+              Lege deinen privaten Benutzernamen fest, um Freunde einzuladen. Alle
               Freigaben bleiben standardmäßig deaktiviert.
             </Text>
             <ActionButton
               variant="primary"
-              label="Freigaben & Handle öffnen"
+              label="Freigaben & Benutzername öffnen"
               onPress={() => setSection('privacy')}
             />
           </View>
@@ -937,14 +937,14 @@ export default function SocialScreen() {
                 </Text>
               </View>
               <Text style={[styles.bodySm, { color: tokens.inkSecondary }]}>
-                Suche nach @Handle oder Einladungscode.
+                Suche nach Benutzername oder Einladungscode.
               </Text>
 
               <View style={styles.searchRow}>
                 <TextInput
                   value={lookupQuery}
                   onChangeText={setLookupQuery}
-                  placeholder="@handle oder Einladungs-Code"
+                  placeholder="@benutzername oder Einladungs-Code"
                   placeholderTextColor={tokens.inkMuted}
                   autoCapitalize="none"
                   autoCorrect={false}
@@ -960,7 +960,7 @@ export default function SocialScreen() {
                 />
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel="Nach Handle oder Code suchen"
+                  accessibilityLabel="Nach Benutzername oder Code suchen"
                   disabled={busy || !isConfigured || !lookupQuery.trim()}
                   onPress={() => void handleSearchCandidate()}
                   style={({ pressed }) => [
@@ -1257,7 +1257,7 @@ export default function SocialScreen() {
             </Text>
 
             <View style={styles.fieldGroup}>
-              <Text style={[styles.label, { color: tokens.ink }]}>@Handle *</Text>
+              <Text style={[styles.label, { color: tokens.ink }]}>Benutzername *</Text>
               <TextInput
                 value={handleInput}
                 onChangeText={setHandleInput}
