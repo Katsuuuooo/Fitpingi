@@ -23,6 +23,7 @@ import {
   ActionButton,
   BottomSheetShell,
   BottomSheetTextInput,
+  RulerPicker,
   SegmentedSwitch,
   StatusBanner,
   type BottomSheetModalHandle as BottomSheetModal,
@@ -496,29 +497,42 @@ export default function NutritionSearchScreen() {
                 },
               ]}
             />
-            <View style={styles.quickChipsRow}>
-              {(logMode === 'serving' ? ['0,5', '1', '2', '3'] : ['50', '100', '150', '250']).map(
-                (chip) => (
-                  <Pressable
-                    key={chip}
-                    accessibilityRole="button"
-                    onPress={() => setAmountText(chip)}
-                    style={({ pressed }) => [
-                      styles.chipBtn,
-                      {
-                        backgroundColor: tokens.inset,
-                        borderColor: tokens.hairlineStrong,
-                        opacity: pressed ? 0.75 : 1,
-                      },
-                    ]}
-                  >
-                    <Text style={[styles.monoCaption, { color: tokens.ink }]}>
-                      {chip}
-                    </Text>
-                  </Pressable>
-                ),
-              )}
-            </View>
+            <RulerPicker
+              value={(() => {
+                const parsed = parseLocaleNumber(amountText);
+                const fallback = logMode === 'serving' ? 1 : 100;
+                const val = parsed !== null && parsed > 0 ? parsed : fallback;
+                return logMode === 'serving'
+                  ? Math.max(0.5, Math.min(10, val))
+                  : Math.max(5, Math.min(1000, val));
+              })()}
+              min={logMode === 'serving' ? 0.5 : 5}
+              max={logMode === 'serving' ? 10 : 1000}
+              step={logMode === 'serving' ? 0.5 : 5}
+              majorTickEvery={logMode === 'serving' ? 2 : 10}
+              unit={
+                logMode === 'serving'
+                  ? selectedFood?.servingName || 'Portion'
+                  : selectedFood?.unitBase === '100ml'
+                    ? 'ml'
+                    : 'g'
+              }
+              formatValue={(v) => {
+                const unitLabel =
+                  logMode === 'serving'
+                    ? selectedFood?.servingName || 'Portion'
+                    : selectedFood?.unitBase === '100ml'
+                      ? 'ml'
+                      : 'g';
+                return `${formatDecimalDe(v, logMode === 'serving' ? 1 : 0)} ${unitLabel}`;
+              }}
+              compact
+              onChange={(val) =>
+                setAmountText(
+                  formatDecimalDe(val, logMode === 'serving' ? 1 : 0),
+                )
+              }
+            />
           </View>
 
           {previewNutrients ? (

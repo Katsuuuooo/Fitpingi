@@ -22,6 +22,7 @@ import {
   BottomSheetShell,
   BottomSheetTextInput,
   HairlineCard,
+  RulerPicker,
   StatusBanner,
   type BottomSheetModalHandle as BottomSheetModal,
 } from '@/components/ui';
@@ -631,6 +632,44 @@ export default function NutritionScreen() {
                 },
               ]}
             />
+            {editingEntry ? (
+              <RulerPicker
+                value={(() => {
+                  const isServing = editingEntry.amountUnit === 'serving';
+                  const parsed = parseLocaleNumber(editAmountText);
+                  const fallback = isServing ? 1 : 100;
+                  const val = parsed !== null && parsed > 0 ? parsed : fallback;
+                  return isServing
+                    ? Math.max(0.5, Math.min(10, val))
+                    : Math.max(5, Math.min(1000, val));
+                })()}
+                min={editingEntry.amountUnit === 'serving' ? 0.5 : 5}
+                max={editingEntry.amountUnit === 'serving' ? 10 : 1000}
+                step={editingEntry.amountUnit === 'serving' ? 0.5 : 5}
+                majorTickEvery={editingEntry.amountUnit === 'serving' ? 2 : 10}
+                unit={
+                  editingEntry.amountUnit === 'serving'
+                    ? 'Portion'
+                    : editingEntry.amountUnit
+                }
+                formatValue={(v) => {
+                  const unitLabel =
+                    editingEntry.amountUnit === 'serving'
+                      ? 'Portion'
+                      : editingEntry.amountUnit;
+                  return `${formatDecimalDe(v, editingEntry.amountUnit === 'serving' ? 1 : 0)} ${unitLabel}`;
+                }}
+                compact
+                onChange={(val) =>
+                  setEditAmountText(
+                    formatDecimalDe(
+                      val,
+                      editingEntry.amountUnit === 'serving' ? 1 : 0,
+                    ),
+                  )
+                }
+              />
+            ) : null}
           </View>
 
           <View style={styles.quickActionsRow}>

@@ -10,7 +10,7 @@ import {
   Plus,
   Trash2,
 } from 'lucide-react-native';
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import {
@@ -18,6 +18,7 @@ import {
   BottomSheetShell,
   BottomSheetTextInput,
   HairlineCard,
+  RulerPicker,
   SegmentedSwitch,
   StatusBanner,
   type BottomSheetModalHandle as BottomSheetModal,
@@ -28,6 +29,8 @@ import { formatWeekdayShortDe } from '@/domain/planner/scheduler';
 import {
   computePreworkoutReminderSchedule,
   parseLocalTimeHHMM,
+  PREWORKOUT_LEAD_MAX,
+  PREWORKOUT_LEAD_MIN,
   type PlannedPreworkoutFire,
   type PreworkoutReminderConfig,
   type SupplementReminder,
@@ -58,8 +61,6 @@ const PREWORKOUT_TOGGLE_OPTIONS: readonly SegmentedOption<'off' | 'on'>[] = [
   { value: 'on', label: 'Ein', accessibilityLabel: 'Preworkout-Erinnerung ein' },
 ];
 
-const LEAD_TIME_PRESETS = [15, 30, 45, 60] as const;
-
 function formatFireDateTimeDe(fire: PlannedPreworkoutFire): string {
   const d = new Date(fire.fireAtMs);
   const hh = String(d.getHours()).padStart(2, '0');
@@ -75,6 +76,15 @@ export default function RemindersScreen() {
   const router = useRouter();
 
   const addSheetRef = useRef<BottomSheetModal>(null);
+  const leadSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (leadSaveTimerRef.current) {
+        clearTimeout(leadSaveTimerRef.current);
+      }
+    };
+  }, []);
 
   const [logicalToday, setLogicalToday] = useState(() => getCurrentLogicalDate());
   const [preworkoutConfig, setPreworkoutConfig] =
@@ -136,6 +146,10 @@ export default function RemindersScreen() {
   const handleTogglePreworkout = useCallback(
     async (mode: 'off' | 'on') => {
       if (!userId) return;
+      if (leadSaveTimerRef.current) {
+        clearTimeout(leadSaveTimerRef.current);
+        leadSaveTimerRef.current = null;
+      }
       const nextConfig: PreworkoutReminderConfig = {
         ...preworkoutConfig,
         enabled: mode === 'on',
@@ -164,30 +178,37 @@ export default function RemindersScreen() {
   );
 
   const handleSelectLeadMinutes = useCallback(
-    async (leadMinutes: number) => {
+    (leadMinutes: number) => {
       if (!userId) return;
       const nextConfig: PreworkoutReminderConfig = {
         ...preworkoutConfig,
         leadMinutes,
       };
-      setBusy(true);
+      setPreworkoutConfig(nextConfig);
       setBanner(null);
-      try {
-        setPreworkoutConfig(nextConfig);
-        await savePreworkoutReminderConfig(userId, nextConfig);
-        await refreshState();
-      } catch (err: unknown) {
-        setBanner({
-          variant: 'error',
-          label: 'Vorlaufzeit nicht gespeichert',
-          description:
-            err instanceof Error
-              ? err.message
-              : 'Bitte versuche es erneut.',
-        });
-      } finally {
-        setBusy(false);
+      if (leadSaveTimerRef.current) {
+        clearTimeout(leadSaveTimerRef.current);
       }
+      leadSaveTimerRef.current = setTimeout(() => {
+        void (async () => {
+          setBusy(true);
+          try {
+            await savePreworkoutReminderConfig(userId, nextConfig);
+            await refreshState();
+          } catch (err: unknown) {
+            setBanner({
+              variant: 'error',
+              label: 'Vorlaufzeit nicht gespeichert',
+              description:
+                err instanceof Error
+                  ? err.message
+                  : 'Bitte versuche es erneut.',
+            });
+          } finally {
+            setBusy(false);
+          }
+        })();
+      }, 350);
     },
     [preworkoutConfig, refreshState, userId],
   );
@@ -341,51 +362,17 @@ export default function RemindersScreen() {
               accessibilityLabel="Preworkout-Erinnerung umschalten"
             />
 
-            <View style={styles.chipsWrap}>
-              <Text style={[styles.caption, { color: tokens.inkSecondary }]}>
-                Vorlaufzeit vor Trainingsbeginn
-              </Text>
-              <View style={styles.chipsRow}>
-                {LEAD_TIME_PRESETS.map((minutes) => {
-                  const selected = preworkoutConfig.leadMinutes === minutes;
-                  return (
-                    <Pressable
-                      key={minutes}
-                      accessibilityRole="radio"
-                      accessibilityLabel={`${minutes} Minuten vorher erinnern`}
-                      accessibilityState={{ selected }}
-                      disabled={busy}
-                      onPress={() => void handleSelectLeadMinutes(minutes)}
-                      style={({ pressed }) => [
-                        styles.leadChip,
-                        {
-                          backgroundColor: selected
-                            ? tokens.accent.accentSubtleBg
-                            : tokens.inset,
-                          borderColor: selected
-                            ? tokens.accent.accentBorder
-                            : tokens.hairlineStrong,
-                          opacity: pressed || busy ? 0.8 : 1,
-                        },
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.leadChipText,
-                          {
-                            color: selected
-                              ? tokens.accent.accentText
-                              : tokens.ink,
-                          },
-                        ]}
-                      >
-                        {minutes} Minuten
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-            </View>
+            <RulerPicker
+              label="Vorlaufzeit vor Trainingsbeginn"
+              value={preworkoutConfig.leadMinutes}
+              min={PREWORKOUT_LEAD_MIN}
+              max={PREWORKOUT_LEAD_MAX}
+              step={5}
+              unit="Min."
+              majorTickEvery={3}
+              compact
+              onChange={handleSelectLeadMinutes}
+            />
 
             <View
               style={[

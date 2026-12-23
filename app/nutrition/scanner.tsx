@@ -26,6 +26,7 @@ import {
   BottomSheetShell,
   BottomSheetTextInput,
   HairlineCard,
+  RulerPicker,
   SegmentedSwitch,
   StatusBanner,
   type BottomSheetModalHandle as BottomSheetModal,
@@ -533,6 +534,43 @@ export default function BarcodeScannerScreen() {
                   color: tokens.inkBlack,
                 },
               ]}
+            />
+            <RulerPicker
+              value={(() => {
+                const isServing = logMode === 'serving';
+                const parsed = parseLocaleNumber(logAmount);
+                const fallback = isServing ? 1 : 100;
+                const val = parsed !== null && parsed > 0 ? parsed : fallback;
+                return isServing
+                  ? Math.max(0.5, Math.min(10, val))
+                  : Math.max(5, Math.min(1000, val));
+              })()}
+              min={logMode === 'serving' ? 0.5 : 5}
+              max={logMode === 'serving' ? 10 : 1000}
+              step={logMode === 'serving' ? 0.5 : 5}
+              majorTickEvery={logMode === 'serving' ? 2 : 10}
+              unit={
+                logMode === 'serving'
+                  ? foundFood?.servingName || 'Portion'
+                  : foundFood?.unitBase === '100ml'
+                    ? 'ml'
+                    : 'g'
+              }
+              formatValue={(v) => {
+                const unitLabel =
+                  logMode === 'serving'
+                    ? foundFood?.servingName || 'Portion'
+                    : foundFood?.unitBase === '100ml'
+                      ? 'ml'
+                      : 'g';
+                return `${formatDecimalDe(v, logMode === 'serving' ? 1 : 0)} ${unitLabel}`;
+              }}
+              compact
+              onChange={(val) =>
+                setLogAmount(
+                  formatDecimalDe(val, logMode === 'serving' ? 1 : 0),
+                )
+              }
             />
           </View>
           <View style={styles.twoCol}>

@@ -18,7 +18,6 @@ import {
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -26,6 +25,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   ActionButton,
   HairlineCard,
+  RulerPicker,
   SegmentedSwitch,
   StatusBanner,
   type SegmentedOption,
@@ -99,10 +99,10 @@ export default function OnboardingScreen() {
 
   const [step, setStep] = useState<1 | 2 | 3>(1);
 
-  // Step 1: body metrics
-  const [birthYearText, setBirthYearText] = useState('');
-  const [heightText, setHeightText] = useState('');
-  const [weightText, setWeightText] = useState('');
+  // Step 1: body metrics (initialized to match RulerPicker defaults)
+  const [birthYearText, setBirthYearText] = useState('1995');
+  const [heightText, setHeightText] = useState('175');
+  const [weightText, setWeightText] = useState('75,0');
   const [mifflinVariant, setMifflinVariant] =
     useState<MifflinVariant>('unspecified');
   const [activityLevel, setActivityLevel] = useState<ActivityLevel>('moderate');
@@ -368,71 +368,55 @@ export default function OnboardingScreen() {
                     </Text>
                   </View>
 
-                  <View style={styles.fieldRow}>
-                    <View style={styles.fieldHalf}>
-                      <Text style={[styles.label, { color: tokens.ink }]}>
-                        Geburtsjahr
-                      </Text>
-                      <TextInput
-                        value={birthYearText}
-                        onChangeText={setBirthYearText}
-                        placeholder="z. B. 1998"
-                        placeholderTextColor={tokens.inkMuted}
-                        keyboardType="number-pad"
-                        maxLength={4}
-                        style={[
-                          styles.monoInput,
-                          {
-                            color: tokens.ink,
-                            backgroundColor: tokens.inset,
-                            borderColor: tokens.inputBorder,
-                          },
-                        ]}
-                      />
-                    </View>
+                  <RulerPicker
+                    label="Geburtsjahr"
+                    value={
+                      birthYearNum !== null
+                        ? Math.max(1940, Math.min(2015, birthYearNum))
+                        : 1995
+                    }
+                    min={1940}
+                    max={2015}
+                    step={1}
+                    majorTickEvery={10}
+                    compact
+                    onChange={(val) => setBirthYearText(String(Math.round(val)))}
+                  />
 
-                    <View style={styles.fieldHalf}>
-                      <Text style={[styles.label, { color: tokens.ink }]}>
-                        Größe (cm)
-                      </Text>
-                      <TextInput
-                        value={heightText}
-                        onChangeText={setHeightText}
-                        placeholder="z. B. 180"
-                        placeholderTextColor={tokens.inkMuted}
-                        keyboardType="decimal-pad"
-                        style={[
-                          styles.monoInput,
-                          {
-                            color: tokens.ink,
-                            backgroundColor: tokens.inset,
-                            borderColor: tokens.inputBorder,
-                          },
-                        ]}
-                      />
-                    </View>
-                  </View>
+                  <RulerPicker
+                    label="Größe"
+                    value={
+                      heightCm !== null
+                        ? Math.max(120, Math.min(230, heightCm))
+                        : 175
+                    }
+                    min={120}
+                    max={230}
+                    step={1}
+                    unit="cm"
+                    majorTickEvery={10}
+                    compact
+                    onChange={(val) => setHeightText(String(Math.round(val)))}
+                  />
 
-                  <View style={styles.fieldGroup}>
-                    <Text style={[styles.label, { color: tokens.ink }]}>
-                      Aktuelles Gewicht (kg)
-                    </Text>
-                    <TextInput
-                      value={weightText}
-                      onChangeText={setWeightText}
-                      placeholder="z. B. 78,5"
-                      placeholderTextColor={tokens.inkMuted}
-                      keyboardType="decimal-pad"
-                      style={[
-                        styles.monoInput,
-                        {
-                          color: tokens.ink,
-                          backgroundColor: tokens.inset,
-                          borderColor: tokens.inputBorder,
-                        },
-                      ]}
-                    />
-                  </View>
+                  <RulerPicker
+                    label="Aktuelles Gewicht"
+                    value={
+                      weightKg !== null
+                        ? Math.max(35, Math.min(200, weightKg))
+                        : 75
+                    }
+                    min={35}
+                    max={200}
+                    step={0.5}
+                    unit="kg"
+                    majorTickEvery={10}
+                    formatValue={(v) => `${v.toFixed(1).replace('.', ',')} kg`}
+                    compact
+                    onChange={(val) =>
+                      setWeightText(val.toFixed(1).replace('.', ','))
+                    }
+                  />
 
                   <View style={styles.fieldGroup}>
                     <Text style={[styles.label, { color: tokens.ink }]}>
@@ -549,37 +533,31 @@ export default function OnboardingScreen() {
                   />
 
                   <View style={styles.fieldGroup}>
-                    <Text style={[styles.label, { color: tokens.ink }]}>
-                      Tagesziel (kcal)
-                    </Text>
-                    <TextInput
-                      value={customKcalText}
-                      onChangeText={setCustomKcalText}
-                      placeholder={
-                        estimatedGoal
-                          ? `Empfohlen: ${estimatedGoal.estimatedKcal}`
-                          : 'z. B. 2400'
+                    <RulerPicker
+                      label="Tagesziel"
+                      value={
+                        effectiveKcal !== null
+                          ? Math.max(1000, Math.min(5000, effectiveKcal))
+                          : 2200
                       }
-                      placeholderTextColor={tokens.inkMuted}
-                      keyboardType="number-pad"
-                      style={[
-                        styles.monoInput,
-                        {
-                          color: tokens.ink,
-                          backgroundColor: tokens.inset,
-                          borderColor: tokens.inputBorder,
-                        },
-                      ]}
+                      min={1000}
+                      max={5000}
+                      step={50}
+                      unit="kcal"
+                      majorTickEvery={10}
+                      onChange={(val) =>
+                        setCustomKcalText(String(Math.round(val)))
+                      }
                     />
                     {estimatedGoal ? (
                       <Text style={[styles.helperText, { color: tokens.inkSecondary }]}>
                         Berechnet nach Mifflin-St-Jeor ({estimatedGoal.estimatedKcal}{' '}
-                        kcal). Leer lassen, um den Vorschlag zu übernehmen.
+                        kcal).
                       </Text>
                     ) : (
                       <Text style={[styles.helperText, { color: tokens.inkSecondary }]}>
-                        Ohne Körperdaten kannst du dein Kalorienziel direkt hier
-                        eintragen.
+                        Ohne Körperdaten kannst du dein Kalorienziel direkt per
+                        Schieberegler einstellen.
                       </Text>
                     )}
                   </View>
