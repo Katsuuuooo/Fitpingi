@@ -21,7 +21,7 @@ import {
   BottomSheetTextInput,
   HairlineCard,
   MuscleChip,
-  MuscleSilhouette,
+  MuscleHeatmap,
   StatusBanner,
   type BottomSheetModalHandle as BottomSheetModal,
 } from '@/components/ui';
@@ -222,9 +222,9 @@ export default function WorkoutTabScreen() {
           ) : (
             <View style={styles.listGap}>
               {templates.map((tpl) => {
-                const primarySet = new Set(tpl.primaryMuscles);
-                const secondarySet = new Set(tpl.secondaryMuscles);
-                const hasMuscles = primarySet.size > 0 || secondarySet.size > 0;
+                const hasMuscles =
+                  tpl.primaryMuscles.length > 0 ||
+                  tpl.secondaryMuscles.length > 0;
                 return (
                   <HairlineCard key={tpl.id} padding="compact">
                     <View style={styles.tplCard}>
@@ -257,25 +257,16 @@ export default function WorkoutTabScreen() {
                           accessibilityRole="button"
                           accessibilityLabel={`Muskelkarte für ${tpl.name}`}
                           onPress={() => router.push(`/templates/${tpl.id}`)}
-                          style={[
-                            styles.tplHeatmap,
-                            {
-                              backgroundColor: tokens.inset,
-                              borderColor: tokens.hairline,
-                            },
-                          ]}
+                          style={styles.tplHeatmap}
                         >
-                          <MuscleSilhouette
-                            primarySet={primarySet}
-                            secondarySet={secondarySet}
-                            baseFill={tokens.card}
-                            primaryFill={tokens.accent.accentFill}
-                            secondaryFill={tokens.accent.accentFill}
-                            secondaryOpacity={0.35}
-                            secondaryStroke={tokens.accent.accentBorder}
-                            outlineStroke={tokens.hairlineStrong}
-                            width={76}
-                            height={56}
+                          <MuscleHeatmap
+                            compact
+                            size="sm"
+                            showSideLabels={false}
+                            primaryMuscles={tpl.primaryMuscles}
+                            secondaryMuscles={tpl.secondaryMuscles}
+                            width={84}
+                            height={62}
                           />
                         </Pressable>
                       ) : null}
@@ -444,12 +435,6 @@ const styles = StyleSheet.create({
     gap: spacing.xs,
   },
   tplHeatmap: {
-    borderRadius: radii.sm,
-    borderWidth: StyleSheet.hairlineWidth,
-    paddingHorizontal: 2,
-    paddingVertical: 2,
-    alignItems: 'center',
-    justifyContent: 'center',
     flexShrink: 0,
   },
   tplMain: {

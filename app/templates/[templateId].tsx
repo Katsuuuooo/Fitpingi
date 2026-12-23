@@ -24,6 +24,7 @@ import {
   ExerciseThumbnail,
   HairlineCard,
   MuscleHeatmap,
+  RulerPicker,
   SegmentedSwitch,
   SetTypeBadge,
   type BottomSheetModalHandle as BottomSheetModal,
@@ -404,102 +405,44 @@ export default function TemplateEditorScreen() {
               />
 
               {ex.defaultSideMode === 'unilateral_split' ? (
-                <View style={styles.restRow}>
-                  <Text style={[styles.caption, { color: tokens.inkSecondary }]}>
-                    Seitenwechsel-Pause
-                  </Text>
-                  <View style={styles.stepperRow}>
-                    <Pressable
-                      accessibilityRole="button"
-                      onPress={() =>
-                        void updateTemplateExerciseConfig(userId!, ex.id, {
-                          sideSwitchRestSeconds: Math.max(
-                            0,
-                            ex.sideSwitchRestSeconds - 15,
-                          ),
-                        }).then(reload)
-                      }
-                      style={[
-                        styles.stepBtn,
-                        {
-                          backgroundColor: tokens.inset,
-                          borderColor: tokens.hairlineStrong,
-                        },
-                      ]}
-                    >
-                      <Minus size={14} color={tokens.ink} />
-                    </Pressable>
-                    <Text style={[styles.monoVal, { color: tokens.ink }]}>
-                      {ex.sideSwitchRestSeconds}s
-                    </Text>
-                    <Pressable
-                      accessibilityRole="button"
-                      onPress={() =>
-                        void updateTemplateExerciseConfig(userId!, ex.id, {
-                          sideSwitchRestSeconds:
-                            ex.sideSwitchRestSeconds + 15,
-                        }).then(reload)
-                      }
-                      style={[
-                        styles.stepBtn,
-                        {
-                          backgroundColor: tokens.inset,
-                          borderColor: tokens.hairlineStrong,
-                        },
-                      ]}
-                    >
-                      <Plus size={14} color={tokens.ink} />
-                    </Pressable>
-                  </View>
+                <View style={styles.sliderSection}>
+                  <RulerPicker
+                    label="Seitenwechsel-Pause"
+                    value={ex.sideSwitchRestSeconds}
+                    min={0}
+                    max={300}
+                    step={5}
+                    compact
+                    majorTickEvery={6}
+                    formatValue={(v) => formatRestDuration(v)}
+                    formatTickLabel={(v) => formatRestDuration(v)}
+                    onChange={(sec) =>
+                      void updateTemplateExerciseConfig(userId!, ex.id, {
+                        sideSwitchRestSeconds: sec,
+                      }).then(reload)
+                    }
+                  />
                 </View>
               ) : null}
 
-              {/* Rest time stepper */}
-              <View style={styles.restRow}>
-                <Text style={[styles.caption, { color: tokens.inkSecondary }]}>
-                  Satzpause
-                </Text>
-                <View style={styles.stepperRow}>
-                  <Pressable
-                    accessibilityRole="button"
-                    onPress={() =>
-                      void updateTemplateExerciseConfig(userId!, ex.id, {
-                        restSeconds: Math.max(0, (ex.restSeconds ?? 120) - 15),
-                      }).then(reload)
-                    }
-                    style={[
-                      styles.stepBtn,
-                      {
-                        backgroundColor: tokens.inset,
-                        borderColor: tokens.hairlineStrong,
-                      },
-                    ]}
-                  >
-                    <Minus size={14} color={tokens.ink} />
-                  </Pressable>
-                  <Text style={[styles.monoVal, { color: tokens.ink }]}>
-                    {ex.restSeconds !== null
-                      ? formatRestDuration(ex.restSeconds)
-                      : 'Auto'}
-                  </Text>
-                  <Pressable
-                    accessibilityRole="button"
-                    onPress={() =>
-                      void updateTemplateExerciseConfig(userId!, ex.id, {
-                        restSeconds: (ex.restSeconds ?? 120) + 15,
-                      }).then(reload)
-                    }
-                    style={[
-                      styles.stepBtn,
-                      {
-                        backgroundColor: tokens.inset,
-                        borderColor: tokens.hairlineStrong,
-                      },
-                    ]}
-                  >
-                    <Plus size={14} color={tokens.ink} />
-                  </Pressable>
-                </View>
+              {/* Rest time ruler picker */}
+              <View style={styles.sliderSection}>
+                <RulerPicker
+                  label="Satzpause"
+                  value={ex.restSeconds ?? 120}
+                  min={0}
+                  max={300}
+                  step={5}
+                  compact
+                  majorTickEvery={6}
+                  formatValue={(v) => formatRestDuration(v)}
+                  formatTickLabel={(v) => formatRestDuration(v)}
+                  onChange={(sec) =>
+                    void updateTemplateExerciseConfig(userId!, ex.id, {
+                      restSeconds: sec,
+                    }).then(reload)
+                  }
+                />
               </View>
 
               {/* Target sets */}
@@ -720,6 +663,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: spacing.xs,
+  },
+  sliderSection: {
+    paddingVertical: 2,
   },
   restRow: {
     flexDirection: 'row',
