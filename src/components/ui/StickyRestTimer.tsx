@@ -7,11 +7,14 @@ import { MIN_TOUCH_TARGET, radii, spacing } from '@/theme/tokens';
 import { useTheme } from '@/theme/ThemeProvider';
 import { typography } from '@/theme/typography';
 
+import { clampAndSnap, RulerPicker } from './RulerPicker';
+
 export interface StickyRestTimerProps {
   endsAtMs: number;
   totalSeconds: number;
   kind: TimerKind;
-  onAdjust: (deltaSec: number) => void;
+  onSetSeconds?: (seconds: number) => void;
+  onAdjust?: (deltaSec: number) => void;
   onSkip: () => void;
   onComplete: () => void;
 }
@@ -19,11 +22,13 @@ export interface StickyRestTimerProps {
 /**
  * Guided rest timer banner (`DESIGN.md` §6.3) driven purely by the persisted
  * absolute timestamp `endsAtMs` so backgrounding or app restarts stay exact.
+ * Includes a compact 0:00–5:00 (5s step) ruler scrubber to adjust remaining rest.
  */
 export function StickyRestTimer({
   endsAtMs,
   totalSeconds,
   kind,
+  onSetSeconds,
   onAdjust,
   onSkip,
   onComplete,
@@ -47,6 +52,16 @@ export function StickyRestTimer({
   const remainingSec = Math.ceil(remainingMs / 1000);
   const safeTotalMs = Math.max(1000, totalSeconds * 1000);
   const progress = Math.max(0, Math.min(1, remainingMs / safeTotalMs));
+  const sliderSeconds = clampAndSnap(remainingSec, 0, 300, 5);
+
+  const handleSliderChange = (nextSeconds: number) => {
+    const snapped = clampAndSnap(nextSeconds, 0, 300, 5);
+    if (onSetSeconds) {
+      onSetSeconds(snapped);
+    } else if (onAdjust) {
+      onAdjust(snapped - remainingSec);
+    }
+  };
 
   return (
     <View
@@ -86,58 +101,38 @@ export function StickyRestTimer({
           </Text>
         </View>
 
-        <View style={styles.actions}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Pause um 15 Sekunden verkürzen"
-            onPress={() => onAdjust(-15)}
-            style={({ pressed }) => [
-              styles.chipBtn,
-              {
-                backgroundColor: tokens.inset,
-                borderColor: tokens.hairlineStrong,
-                opacity: pressed ? 0.8 : 1,
-              },
-            ]}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Pause überspringen"
+          onPress={onSkip}
+          style={({ pressed }) => [
+            styles.skipBtn,
+            {
+              backgroundColor: tokens.accent.accentFill,
+              borderColor: tokens.accent.accentBorder,
+              opacity: pressed ? 0.85 : 1,
+            },
+          ]}
+        >
+          <Text
+            style={[styles.skipText, { color: tokens.accent.onAccentText }]}
           >
-            <Text style={[styles.chipText, { color: tokens.ink }]}>-15s</Text>
-          </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Pause um 15 Sekunden verlängern"
-            onPress={() => onAdjust(15)}
-            style={({ pressed }) => [
-              styles.chipBtn,
-              {
-                backgroundColor: tokens.inset,
-                borderColor: tokens.hairlineStrong,
-                opacity: pressed ? 0.8 : 1,
-              },
-            ]}
-          >
-            <Text style={[styles.chipText, { color: tokens.ink }]}>+15s</Text>
-          </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Pause überspringen"
-            onPress={onSkip}
-            style={({ pressed }) => [
-              styles.skipBtn,
-              {
-                backgroundColor: tokens.accent.accentFill,
-                borderColor: tokens.accent.accentBorder,
-                opacity: pressed ? 0.85 : 1,
-              },
-            ]}
-          >
-            <Text
-              style={[styles.skipText, { color: tokens.accent.onAccentText }]}
-            >
-              Weiter
-            </Text>
-          </Pressable>
-        </View>
+            Weiter
+          </Text>
+        </Pressable>
       </View>
+
+      <RulerPicker
+        value={sliderSeconds}
+        min={0}
+        max={300}
+        step={5}
+        majorTickEvery={6}
+        compact
+        formatValue={formatRestDuration}
+        formatTickLabel={formatRestDuration}
+        onChange={handleSliderChange}
+      />
     </View>
   );
 }
@@ -174,23 +169,6 @@ const styles = StyleSheet.create({
   },
   countdown: {
     ...typography.monoHero,
-  },
-  actions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  chipBtn: {
-    minWidth: MIN_TOUCH_TARGET,
-    minHeight: MIN_TOUCH_TARGET,
-    paddingHorizontal: spacing.xs,
-    borderRadius: radii.sm,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  chipText: {
-    ...typography.monoData,
   },
   skipBtn: {
     minWidth: MIN_TOUCH_TARGET,
