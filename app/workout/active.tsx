@@ -1,5 +1,5 @@
 import * as Haptics from 'expo-haptics';
-import { useFocusEffect, useRouter } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import {
   ArrowDown,
   ArrowUp,
@@ -169,6 +169,8 @@ interface FocusedFieldCtx {
 }
 
 function ExerciseDragHandle({
+  exIdx,
+  exerciseId,
   exerciseName,
   isDragging,
   activeColor,
@@ -178,25 +180,28 @@ function ExerciseDragHandle({
   onEnd,
   onFinalize,
 }: {
+  exIdx: number;
+  exerciseId: string;
   exerciseName: string;
   isDragging: boolean;
   activeColor: string;
   idleColor: string;
-  onStart: () => void;
+  onStart: (exerciseId: string) => void;
   onUpdate: (translationY: number) => void;
-  onEnd: (translationY: number) => void;
+  onEnd: (exIdx: number, translationY: number) => void;
   onFinalize: () => void;
 }) {
   const gesture = React.useMemo(
     () =>
       Gesture.Pan()
         .runOnJS(true)
-        .minDistance(4)
-        .onStart(onStart)
+        .activeOffsetY([-4, 4])
+        .shouldCancelWhenOutside(false)
+        .onStart(() => onStart(exerciseId))
         .onUpdate((event) => onUpdate(event.translationY))
-        .onEnd((event) => onEnd(event.translationY))
+        .onEnd((event) => onEnd(exIdx, event.translationY))
         .onFinalize(onFinalize),
-    [onEnd, onFinalize, onStart, onUpdate],
+    [exIdx, exerciseId, onEnd, onFinalize, onStart, onUpdate],
   );
 
   return (
@@ -221,6 +226,11 @@ export default function ActiveWorkoutScreen() {
   const { tokens } = useTheme();
   const { userId } = useAuth();
   const router = useRouter();
+  const { focusExerciseId, focusSeq } = useLocalSearchParams<{
+    focusExerciseId?: string;
+    focusSetId?: string;
+    focusSeq?: string;
+  }>();
   const insets = useSafeAreaInsets();
 
   const optionsSheetRef = useRef<BottomSheetModal>(null);
@@ -646,6 +656,24 @@ export default function ActiveWorkoutScreen() {
     currentExerciseId,
     accordionOverride,
   );
+
+  const lastHandledFocusSeqRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!focusSeq || !focusExerciseId || !session) return;
+    if (lastHandledFocusSeqRef.current === focusSeq) return;
+    lastHandledFocusSeqRef.current = focusSeq;
+    setAccordionOverride({
+      anchor: currentExerciseId,
+      openId: focusExerciseId,
+    });
+    const targetY = exerciseYRef.current[focusExerciseId];
+    if (typeof targetY === 'number') {
+      scrollRef.current?.scrollTo({
+        y: Math.max(0, targetY - 12),
+        animated: true,
+      });
+    }
+  }, [currentExerciseId, focusExerciseId, focusSeq, session]);
   const handleDragStart = useCallback((exerciseId: string) => {
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(
       () => undefined,
@@ -929,8 +957,12 @@ export default function ActiveWorkoutScreen() {
       userId,
       session,
       onBusyChange: setBusy,
-      onFinished: (sessionId) => {
-        router.replace(`/workout/summary/${sessionId}`);
+      onFinished: (sessionId, showSummary) => {
+        if (showSummary) {
+          router.replace(`/workout/summary/${sessionId}`);
+        } else {
+          router.replace('/(tabs)');
+        }
       },
     });
   };
@@ -1351,13 +1383,15 @@ export default function ActiveWorkoutScreen() {
 
                     {session.exercises.length > 1 ? (
                       <ExerciseDragHandle
+                        exIdx={exIdx}
+                        exerciseId={ex.id}
                         exerciseName={ex.exerciseNameSnapshot}
                         isDragging={isDragging}
                         activeColor={tokens.accent.accentText}
                         idleColor={tokens.inkMuted}
-                        onStart={() => handleDragStart(ex.id)}
+                        onStart={handleDragStart}
                         onUpdate={handleDragUpdate}
-                        onEnd={(y) => handleDragEnd(exIdx, y)}
+                        onEnd={handleDragEnd}
                         onFinalize={handleDragFinalize}
                       />
                     ) : null}
@@ -1709,12 +1743,6 @@ export default function ActiveWorkoutScreen() {
             </View>
           );
         })}
-
-        <ActionButton
-          variant="secondary"
-          label="+ Übung hinzufügen"
-          onPress={handleAddExercise}
-        />
 
         <Pressable
           accessibilityRole="button"
@@ -2201,6 +2229,38 @@ export default function ActiveWorkoutScreen() {
         ref={detailSheetRef}
         exercise={detailExercise}
       />
+
+      {!keyboardVisible ? (
+        <View
+          style={[
+            styles.pinnedFooter,
+            {
+              backgroundColor: tokens.canvas,
+              borderTopColor: tokens.hairline,
+              paddingBottom: Math.max(insets.bottom, spacing.xs),
+            },
+          ]}
+        >
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Übung hinzufügen"
+            onPress={handleAddExercise}
+            style={({ pressed }) => [
+              styles.pinnedAddBtn,
+              {
+                backgroundColor: tokens.card,
+                borderColor: tokens.hairlineStrong,
+                opacity: pressed ? 0.8 : 1,
+              },
+            ]}
+          >
+            <Plus size={16} strokeWidth={2} color={tokens.ink} />
+            <Text style={[styles.pinnedAddText, { color: tokens.ink }]}>
+              Übung hinzufügen
+            </Text>
+          </Pressable>
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -2208,6 +2268,25 @@ export default function ActiveWorkoutScreen() {
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
+  },
+  pinnedFooter: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: SCREEN_MARGIN,
+    paddingTop: spacing.xs,
+    alignItems: 'center',
+  },
+  pinnedAddBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    minHeight: 38,
+    paddingHorizontal: spacing.md,
+    borderRadius: radii.full,
+    borderWidth: 1,
+  },
+  pinnedAddText: {
+    ...typography.label,
   },
   centered: {
     flex: 1,

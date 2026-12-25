@@ -159,6 +159,7 @@ const EMPTY_NUTRITION_SUMMARY: NutritionDaySummary = {
 };
 
 function CalendarDragHandle({
+  idx,
   dayLabel,
   activeColor,
   idleColor,
@@ -168,25 +169,27 @@ function CalendarDragHandle({
   onEnd,
   onFinalize,
 }: {
+  idx: number;
   dayLabel: string;
   activeColor: string;
   idleColor: string;
   isDragging: boolean;
-  onStart: () => void;
-  onUpdate: (translationY: number) => void;
-  onEnd: (translationY: number) => void;
+  onStart: (idx: number) => void;
+  onUpdate: (idx: number, translationY: number) => void;
+  onEnd: (idx: number, translationY: number) => void;
   onFinalize: () => void;
 }) {
   const gesture = React.useMemo(
     () =>
       Gesture.Pan()
         .runOnJS(true)
-        .minDistance(4)
-        .onStart(onStart)
-        .onUpdate((event) => onUpdate(event.translationY))
-        .onEnd((event) => onEnd(event.translationY))
+        .activeOffsetY([-4, 4])
+        .shouldCancelWhenOutside(false)
+        .onStart(() => onStart(idx))
+        .onUpdate((event) => onUpdate(idx, event.translationY))
+        .onEnd((event) => onEnd(idx, event.translationY))
         .onFinalize(onFinalize),
-    [onEnd, onFinalize, onStart, onUpdate],
+    [idx, onEnd, onFinalize, onStart, onUpdate],
   );
 
   return (
@@ -752,7 +755,6 @@ export default function TodayScreen() {
         contentContainerStyle={styles.content}
       >
         <View style={styles.header}>
-          <Text style={[styles.title, { color: tokens.inkBlack }]}>Heute</Text>
           <View style={styles.dateRow}>
             <Calendar
               size={16}
@@ -874,8 +876,10 @@ export default function TodayScreen() {
                   userId,
                   session: activeSession,
                   requireSimpleConfirm: true,
-                  onFinished: (sessionId) => {
-                    router.replace(`/workout/summary/${sessionId}`);
+                  onFinished: (sessionId, showSummary) => {
+                    if (showSummary) {
+                      router.replace(`/workout/summary/${sessionId}`);
+                    }
                   },
                 });
               }}
@@ -1462,17 +1466,28 @@ export default function TodayScreen() {
                     Am Griff ziehen, um zwei Tage direkt zu tauschen.
                   </Text>
                   {weekDays.map((day, idx) => {
-                    const badge = getStatusBadgeColors(day.status);
-                    const isToday = day.date === logicalDate;
                     const isDragging = draggingCalIdx === idx;
                     const isDropTarget =
                       draggingCalIdx !== null &&
                       draggingCalIdx !== idx &&
                       calTargetIdx === idx;
+                    // Preview the exact pure swap dynamically while dragging.
+                    const previewDay =
+                      draggingCalIdx !== null &&
+                      calTargetIdx !== null &&
+                      draggingCalIdx !== calTargetIdx
+                        ? idx === draggingCalIdx
+                          ? weekDays[calTargetIdx]!
+                          : idx === calTargetIdx
+                            ? weekDays[draggingCalIdx]!
+                            : day
+                        : day;
+                    const badge = getStatusBadgeColors(previewDay.status);
+                    const isToday = day.date === logicalDate;
                     const label =
-                      day.slotType === 'workout'
-                        ? (day.templateName ?? 'Training')
-                        : getStatusLabel(day.status);
+                      previewDay.slotType === 'workout'
+                        ? (previewDay.templateName ?? 'Training')
+                        : getStatusLabel(previewDay.status);
                     return (
                       <View
                         key={day.date}
@@ -1551,17 +1566,18 @@ export default function TodayScreen() {
                               { color: badge.fg },
                             ]}
                           >
-                            {getStatusLabel(day.status)}
+                            {getStatusLabel(previewDay.status)}
                           </Text>
                         </View>
                         <CalendarDragHandle
+                          idx={idx}
                           dayLabel={`${formatWeekdayShortDe(day.date)} ${formatShortDateDe(day.date)}`}
                           activeColor={tokens.accent.accentText}
                           idleColor={tokens.inkMuted}
                           isDragging={isDragging}
-                          onStart={() => handleCalDragStart(idx)}
-                          onUpdate={(y) => handleCalDragUpdate(idx, y)}
-                          onEnd={(y) => void handleCalDragEnd(idx, y)}
+                          onStart={handleCalDragStart}
+                          onUpdate={handleCalDragUpdate}
+                          onEnd={handleCalDragEnd}
                           onFinalize={handleCalDragFinalize}
                         />
                       </View>

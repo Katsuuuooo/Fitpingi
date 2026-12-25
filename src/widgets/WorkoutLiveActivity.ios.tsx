@@ -1,7 +1,9 @@
-import { HStack, Image, ProgressView, Spacer, Text, VStack } from '@expo/ui/swift-ui';
+import { Button, HStack, Image, ProgressView, Spacer, Text, VStack } from '@expo/ui/swift-ui';
 import {
   aspectRatio,
   background,
+  buttonStyle,
+  controlSize,
   cornerRadius,
   font,
   foregroundStyle,
@@ -182,6 +184,26 @@ const WorkoutLiveActivityLayout = (
             countsDown={true}
             modifiers={[progressViewStyle('linear'), tint(accent)]}
           />
+        ) : null}
+
+        {props.timerKind === 'idle_autofinish' ? (
+          <HStack alignment="center" spacing={8}>
+            <Text
+              modifiers={[
+                font({ size: 11 }),
+                foregroundStyle(muted),
+              ]}
+            >
+              Lange nichts getrackt
+            </Text>
+            <Spacer />
+            <Button
+              target="finish-workout"
+              label="Beenden"
+              systemImage="checkmark.circle.fill"
+              modifiers={[buttonStyle('borderedProminent'), controlSize('mini'), tint(accent)]}
+            />
+          </HStack>
         ) : null}
       </VStack>
     ),

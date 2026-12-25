@@ -2,6 +2,8 @@ import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import {
   ArrowDown,
   ArrowUp,
+  ChevronDown,
+  ChevronUp,
   Minus,
   Plus,
   Trash2,
@@ -109,6 +111,7 @@ export default function TemplateEditorScreen() {
   const [tpl, setTpl] = useState<TemplateWithDetails | null>(null);
   const [titleDraft, setTitleDraft] = useState('');
   const [busy, setBusy] = useState(false);
+  const [openExerciseId, setOpenExerciseId] = useState<string | null>(null);
 
   useEffect(() => {
     const timers = restSaveTimersRef.current;
@@ -338,6 +341,7 @@ export default function TemplateEditorScreen() {
 
       {tpl.exercises.map((ex, idx) => {
         const blocks = groupSetsByNumber(ex);
+        const isExpanded = openExerciseId === ex.id;
         return (
           <HairlineCard key={ex.id} padding="compact">
             <View style={styles.exBlock}>
@@ -375,6 +379,20 @@ export default function TemplateEditorScreen() {
                 <View style={styles.exActions}>
                   <Pressable
                     accessibilityRole="button"
+                    accessibilityLabel={isExpanded ? 'Einklappen' : 'Ausklappen'}
+                    onPress={() =>
+                      setOpenExerciseId((prev) => (prev === ex.id ? null : ex.id))
+                    }
+                    style={styles.iconBtn}
+                  >
+                    {isExpanded ? (
+                      <ChevronUp size={16} strokeWidth={1.75} color={tokens.ink} />
+                    ) : (
+                      <ChevronDown size={16} strokeWidth={1.75} color={tokens.ink} />
+                    )}
+                  </Pressable>
+                  <Pressable
+                    accessibilityRole="button"
                     accessibilityLabel="Nach oben"
                     disabled={idx === 0}
                     onPress={() => void handleMove(idx, -1)}
@@ -410,6 +428,9 @@ export default function TemplateEditorScreen() {
                   </Pressable>
                 </View>
               </View>
+
+              {isExpanded ? (
+              <>
 
               {ex.defaultSideMode === 'unilateral_split' ? (
                 <View style={styles.couplingHeaderRow}>
@@ -606,6 +627,8 @@ export default function TemplateEditorScreen() {
                   Satz hinzufügen
                 </Text>
               </Pressable>
+              </>
+              ) : null}
             </View>
           </HairlineCard>
         );

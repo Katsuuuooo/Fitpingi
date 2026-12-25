@@ -6,11 +6,12 @@ import {
   hasTemplateDivergence,
   type ActiveSessionDetail,
 } from '@/features/workouts/workoutRepo';
+import { getShowWorkoutSummaryAfterFinish } from '@/storage/mmkv';
 
 export interface FinishFlowOptions {
   userId: string;
   session: Pick<ActiveSessionDetail, 'id' | 'templateId' | 'title'>;
-  onFinished: (sessionId: string) => void;
+  onFinished: (sessionId: string, showSummary: boolean) => void;
   onBusyChange?: (busy: boolean) => void;
   requireSimpleConfirm?: boolean;
 }
@@ -34,7 +35,7 @@ export async function promptFinishActiveWorkout({
     try {
       await cancelRestTimerNotification();
       await completeSession(userId, session.id, { saveChangesToTemplate });
-      onFinished(session.id);
+      onFinished(session.id, getShowWorkoutSummaryAfterFinish());
     } catch (error) {
       Alert.alert(
         'Fehler',

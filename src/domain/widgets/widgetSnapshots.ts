@@ -24,7 +24,7 @@ export type WidgetLoadMode =
 
 export type WidgetSideMode = 'bilateral' | 'unilateral_split';
 export type WidgetSetSide = 'both' | 'left' | 'right';
-export type WidgetTimerKind = 'none' | 'rest' | 'side_switch';
+export type WidgetTimerKind = 'none' | 'rest' | 'side_switch' | 'idle_autofinish';
 
 export interface NutritionWidgetProps {
   logicalDate: string;
@@ -121,6 +121,7 @@ export interface LiveWorkoutSetInput {
   weightKg: number | null;
   reps: number | null;
   isCompleted: boolean;
+  completedAt?: number | null;
   prior?: { weightKg: number | null; reps: number | null } | null;
 }
 
@@ -612,18 +613,43 @@ export function buildWorkoutLiveActivitySnapshot(
     input.timerEndsAtMs > input.nowMs + 1000 &&
     (input.timerKind === 'rest' || input.timerKind === 'side_switch');
 
+  const IDLE_WARNING_MS = 30 * 60 * 1000;
+  const IDLE_AUTO_FINISH_MS = 2 * 60 * 60 * 1000;
+  let lastTrackedAtMs: number | null = null;
+  for (const ex of input.exercises) {
+    for (const s of ex.sets) {
+      if (
+        s.isCompleted &&
+        typeof s.completedAt === 'number' &&
+        Number.isFinite(s.completedAt)
+      ) {
+        if (lastTrackedAtMs === null || s.completedAt > lastTrackedAtMs) {
+          lastTrackedAtMs = s.completedAt;
+        }
+      }
+    }
+  }
+  const idleAnchorMs = Math.max(input.workoutStartedAtMs, lastTrackedAtMs ?? 0);
+  const idleMs = Math.max(0, input.nowMs - idleAnchorMs);
+  const hasIdleCountdown =
+    !hasActiveTimer && idleMs >= IDLE_WARNING_MS && idleMs < IDLE_AUTO_FINISH_MS;
+
   const timerKind: WidgetTimerKind = hasActiveTimer
     ? input.timerKind === 'side_switch'
       ? 'side_switch'
       : 'rest'
-    : 'none';
+    : hasIdleCountdown
+      ? 'idle_autofinish'
+      : 'none';
 
   const timerLabel =
     timerKind === 'side_switch'
       ? 'Seitenwechsel'
       : timerKind === 'rest'
         ? 'Satzpause'
-        : 'Aktiv';
+        : timerKind === 'idle_autofinish'
+          ? 'Auto-Ende'
+          : 'Aktiv';
 
   const totalSec =
     input.timerTotalSeconds !== null && input.timerTotalSeconds > 0
@@ -632,6 +658,13 @@ export function buildWorkoutLiveActivitySnapshot(
   const timerStartedAtMs =
     hasActiveTimer && input.timerEndsAtMs !== null
       ? Math.min(input.nowMs, input.timerEndsAtMs - totalSec * 1000)
+      : hasIdleCountdown
+        ? idleAnchorMs + IDLE_WARNING_MS
+        : null;
+  const timerEndsAtMs = hasActiveTimer
+    ? input.timerEndsAtMs
+    : hasIdleCountdown
+      ? idleAnchorMs + IDLE_AUTO_FINISH_MS
       : null;
 
   return {
@@ -651,7 +684,7 @@ export function buildWorkoutLiveActivitySnapshot(
     timerKind,
     timerLabel,
     timerStartedAtMs,
-    timerEndsAtMs: hasActiveTimer ? input.timerEndsAtMs : null,
+    timerEndsAtMs,
     completedSetsTotal,
     totalSetsTotal,
     accentLightHex,

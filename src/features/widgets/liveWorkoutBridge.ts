@@ -1,5 +1,5 @@
 import { Directory, File } from 'expo-file-system';
-import { widgetsDirectory } from 'expo-widgets';
+import { addUserInteractionListener, widgetsDirectory } from 'expo-widgets';
 import { Platform } from 'react-native';
 
 import {
@@ -128,6 +128,7 @@ export async function syncActiveWorkoutLiveSurface(
         weightKg: s.weightKg,
         reps: s.reps,
         isCompleted: s.isCompleted,
+        completedAt: s.completedAt,
         prior: s.prior ? { weightKg: s.prior.weightKg, reps: s.prior.reps } : null,
       })),
     })),
@@ -149,8 +150,10 @@ export async function syncActiveWorkoutLiveSurface(
       } else {
         WorkoutLiveActivity.start(props, ACTIVE_WORKOUT_DEEP_LINK);
       }
-    } catch {
-      // Non-fatal on simulators without Live Activity support or Expo Go.
+    } catch (error) {
+      if (__DEV__) {
+        console.warn('[Fitpingi LiveActivity] sync failed:', error);
+      }
     }
     return;
   }
@@ -215,8 +218,39 @@ export async function endActiveWorkoutLiveSurface(): Promise<void> {
   if (Platform.OS === 'android') {
     try {
       await WorkoutOngoingNotification.cancelAll();
-    } catch {
-      // Ignore on unsupported runtimes.
+    } catch (error) {
+      if (__DEV__) {
+        console.warn('[Fitpingi LiveActivity] end failed:', error);
+      }
     }
+  }
+}
+
+export const LIVE_ACTIVITY_FINISH_TARGET = 'finish-workout';
+
+/**
+ * Listens for native button taps inside the iOS Live Activity (e.g. "Beenden").
+ * Returns an unsubscribe function.
+ */
+export function subscribeLiveActivityActions(
+  onFinishWorkout: () => void,
+): () => void {
+  if (Platform.OS !== 'ios') {
+    return () => undefined;
+  }
+  try {
+    const sub = addUserInteractionListener((event) => {
+      if (event.target === LIVE_ACTIVITY_FINISH_TARGET) {
+        onFinishWorkout();
+      }
+    });
+    return () => {
+      sub.remove();
+    };
+  } catch (error) {
+    if (__DEV__) {
+      console.warn('[Fitpingi LiveActivity] listener failed:', error);
+    }
+    return () => undefined;
   }
 }

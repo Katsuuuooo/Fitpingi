@@ -52,7 +52,9 @@ import { useExerciseMediaSource } from '@/providers/exercise/useExerciseMediaSou
 import type { ExerciseMediaSource, ThemePreference } from '@/storage/keys';
 import {
   getAiConsent,
+  getShowWorkoutSummaryAfterFinish,
   revokeAiConsent,
+  setShowWorkoutSummaryAfterFinish,
   type AiConsentState,
 } from '@/storage/mmkv';
 import {
@@ -159,6 +161,9 @@ export default function SettingsScreen() {
   }, [hueAngle, hueSV, isDraggingSV]);
 
   const [mediaSource, setMediaSource] = useExerciseMediaSource();
+  const [showSummaryAfterFinish, setShowSummaryAfterFinish] = useState(() =>
+    getShowWorkoutSummaryAfterFinish(),
+  );
   const [aiConsent, setAiConsent] = useState<AiConsentState>(() =>
     getAiConsent(),
   );
@@ -643,6 +648,32 @@ export default function SettingsScreen() {
             disabled={hueAngle === DEFAULT_HUE_ANGLE}
             onPress={resetHueAngle}
           />
+        </View>
+      </HairlineCard>
+
+      <HairlineCard>
+        <View style={styles.section}>
+          <Text style={[styles.sectionTitle, { color: tokens.ink }]}>
+            Training
+          </Text>
+          <SegmentedSwitch
+            options={[
+              { value: 'on' as const, label: 'Anzeigen' },
+              { value: 'off' as const, label: 'Überspringen' },
+            ]}
+            value={showSummaryAfterFinish ? 'on' : 'off'}
+            onChange={(val) => {
+              const next = val === 'on';
+              setShowSummaryAfterFinish(next);
+              setShowWorkoutSummaryAfterFinish(next);
+            }}
+            accessibilityLabel="Zusammenfassung nach dem Training anzeigen"
+          />
+          <Text style={[styles.bodySm, { color: tokens.inkSecondary }]}>
+            {showSummaryAfterFinish
+              ? 'Nach dem Beenden öffnet sich die Trainingszusammenfassung.'
+              : 'Nach dem Beenden geht es direkt zurück ohne Zusammenfassung.'}
+          </Text>
         </View>
       </HairlineCard>
 

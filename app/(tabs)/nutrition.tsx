@@ -326,17 +326,31 @@ export default function NutritionScreen() {
     [loadDay, selectedDate, userId],
   );
 
-  const handleQuickDeleteEntry = useCallback(
-    async (entry: NutritionEntryRecord) => {
-      if (!userId) return;
+  const handleQuickDeleteEntries = useCallback(
+    async (entries: readonly NutritionEntryRecord[], stackKey?: string) => {
+      if (!userId || entries.length === 0) return;
       try {
         void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(
           () => undefined,
         );
-        await deleteNutritionEntry(userId, entry.id);
-        setHistory((prev) =>
-          pushUndoRedoAction(prev, { kind: 'delete', entryId: entry.id }),
-        );
+        for (const item of entries) {
+          await deleteNutritionEntry(userId, item.id);
+        }
+        setHistory((prev) => {
+          let next = prev;
+          for (const item of entries) {
+            next = pushUndoRedoAction(next, { kind: 'delete', entryId: item.id });
+          }
+          return next;
+        });
+        if (stackKey) {
+          setExpandedStacks((prev) => {
+            if (!prev[stackKey]) return prev;
+            const copy = { ...prev };
+            delete copy[stackKey];
+            return copy;
+          });
+        }
         await loadDay(selectedDate);
       } catch {
         setErrorMessage('Eintrag konnte nicht gelöscht werden.');
@@ -750,7 +764,12 @@ export default function NutritionScreen() {
                     deleteBg={tokens.semantic.error.subtleBg}
                     deleteFg={tokens.semantic.error.fg}
                     onDuplicate={() => void handleDuplicateEntry(rep)}
-                    onDelete={() => void handleQuickDeleteEntry(rep)}
+                    onDelete={() =>
+                      void handleQuickDeleteEntries(
+                        isStack ? group.entries : [rep],
+                        isStack ? group.stackKey : undefined,
+                      )
+                    }
                   >
                     <Pressable
                       accessibilityRole="button"
@@ -951,7 +970,7 @@ export default function NutritionScreen() {
                             deleteBg={tokens.semantic.error.subtleBg}
                             deleteFg={tokens.semantic.error.fg}
                             onDuplicate={() => void handleDuplicateEntry(subEntry)}
-                            onDelete={() => void handleQuickDeleteEntry(subEntry)}
+                            onDelete={() => void handleQuickDeleteEntries([subEntry])}
                           >
                             <Pressable
                               accessibilityRole="button"

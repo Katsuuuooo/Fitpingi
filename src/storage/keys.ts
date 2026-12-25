@@ -21,6 +21,7 @@ export const MMKV_KEYS = {
     hueAngle: 'hueAngle',
     themePreference: 'themePreference',
     exerciseMediaSource: 'exerciseMediaSource',
+    showWorkoutSummaryAfterFinish: 'showWorkoutSummaryAfterFinish',
   },
   userState: {
     activeUserId: 'activeUserId',

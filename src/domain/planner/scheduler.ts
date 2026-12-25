@@ -460,6 +460,56 @@ function resolveTemplateName(
  * 4. Planned workout matched against non-deleted `completed`/`in_progress`
  *    sessions on `date` (free workouts leave the plan untouched).
  */
+function compareSwapChronologicalAsc(
+  a: PlanOverrideInput,
+  b: PlanOverrideInput,
+): number {
+  if (a.createdAt !== b.createdAt) {
+    return a.createdAt - b.createdAt;
+  }
+  return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+}
+
+/**
+ * Resolves the effective pure-permutation swap source for `date` by replaying
+ * all active partner-date swaps in chronological order so chained swaps never
+ * lose or duplicate days (e.g. A↔B then B↔C yields B, C, A).
+ */
+function resolveEffectiveSwapForDate(
+  date: string,
+  activeOverrides: readonly PlanOverrideInput[],
+): { sourceDate: string; latestSwap: PlanOverrideInput } | null {
+  const swaps = activeOverrides
+    .filter((o) => o.overrideType === 'swap' && o.swappedWithDate !== null)
+    .sort(compareSwapChronologicalAsc);
+
+  if (swaps.length === 0) {
+    return null;
+  }
+
+  const sourceByDate = new Map<string, string>();
+  let latestSwapForDate: PlanOverrideInput | null = null;
+
+  for (const ov of swaps) {
+    const d1 = ov.logicalDate;
+    const d2 = ov.swappedWithDate!;
+    if (d1 === d2) continue;
+    const s1 = sourceByDate.get(d1) ?? d1;
+    const s2 = sourceByDate.get(d2) ?? d2;
+    sourceByDate.set(d1, s2);
+    sourceByDate.set(d2, s1);
+    if (d1 === date || d2 === date) {
+      latestSwapForDate = ov;
+    }
+  }
+
+  const sourceDate = sourceByDate.get(date);
+  if (!latestSwapForDate || !sourceDate || sourceDate === date) {
+    return null;
+  }
+  return { sourceDate, latestSwap: latestSwapForDate };
+}
+
 export function resolveScheduledDay(
   date: string,
   context: PlannerContext,
@@ -476,18 +526,29 @@ export function resolveScheduledDay(
     return emptyDay(date, rev);
   }
 
-  const swapCandidates = activeOverrides.filter(
+  const pairedSwap = resolveEffectiveSwapForDate(date, activeOverrides);
+  const singleSwapCandidates = activeOverrides.filter(
     (o) =>
       o.overrideType === 'swap' &&
-      (o.logicalDate === date || o.swappedWithDate === date),
+      o.swappedWithDate === null &&
+      o.logicalDate === date,
   );
+  const latestSingleSwap = pickLatestOverride(singleSwapCandidates);
+  const latestSwap =
+    pairedSwap &&
+    (!latestSingleSwap || isNewerOverride(pairedSwap.latestSwap, latestSingleSwap))
+      ? pairedSwap.latestSwap
+      : latestSingleSwap;
+  const swapSourceDate =
+    latestSwap !== null && pairedSwap && latestSwap.id === pairedSwap.latestSwap.id
+      ? pairedSwap.sourceDate
+      : null;
+
   const pointCandidates = activeOverrides.filter(
     (o) =>
       (o.overrideType === 'missed' || o.overrideType === 'skipped') &&
       o.logicalDate === date,
   );
-
-  const latestSwap = pickLatestOverride(swapCandidates);
   const latestPoint = pickLatestOverride(pointCandidates);
 
   // If a point override exists and is newer than (or concurrent with) any swap, it wins.
@@ -525,11 +586,8 @@ export function resolveScheduledDay(
     let sourceRevisionId: string | null = latestSwap.revisionId;
     let otherDate: string | null = null;
 
-    if (latestSwap.swappedWithDate !== null) {
-      otherDate =
-        latestSwap.logicalDate === date
-          ? latestSwap.swappedWithDate
-          : latestSwap.logicalDate;
+    if (swapSourceDate !== null) {
+      otherDate = swapSourceDate;
       const otherRev = getRevisionForDate(context.revisions, otherDate);
       const otherBase = otherRev
         ? resolveBaseSlotForDate(otherDate, otherRev, activeOverrides)

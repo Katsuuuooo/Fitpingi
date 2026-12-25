@@ -27,6 +27,10 @@ import {
   configureReminderNotifications,
   handleNotificationResponse,
 } from '@/features/reminders/reminderService';
+import { subscribeLiveActivityActions } from '@/features/widgets/liveWorkoutBridge';
+import { resolveIdleAutoFinishState } from '@/domain/workouts/idleAutoFinish';
+import { completeSession, getActiveSession } from '@/features/workouts/workoutRepo';
+import { cancelRestTimerNotification } from '@/features/workouts/restTimerService';
 import {
   hasFinishedOnboarding,
   initAuthStorage,
@@ -122,6 +126,30 @@ function RootNavigator() {
       router.replace('/(tabs)');
     }
   }, [isAuthenticated, isLoading, router, segments, userId]);
+
+  useEffect(() => {
+    if (!isAuthenticated || !userId) {
+      return;
+    }
+    return subscribeLiveActivityActions(() => {
+      void (async () => {
+        const active = await getActiveSession(userId);
+        if (!active) return;
+        const idle = resolveIdleAutoFinishState(
+          active.startedAt,
+          active.exercises,
+          Date.now(),
+        );
+        await cancelRestTimerNotification();
+        await completeSession(userId, active.id, {
+          saveChangesToTemplate: false,
+          completedAtOverrideMs: idle.isWarningActive || idle.shouldAutoFinish
+            ? idle.finishCompletedAtMs
+            : undefined,
+        });
+      })();
+    });
+  }, [isAuthenticated, userId]);
 
   if (isLoading) {
     return <BootLoadingScreen />;

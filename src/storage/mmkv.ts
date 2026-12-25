@@ -548,6 +548,21 @@ export function isSessionPendingStart(
   return getPendingStartSessionId() === sessionId;
 }
 
+export function getShowWorkoutSummaryAfterFinish(): boolean {
+  return (
+    appPrefsStorage.getBoolean(
+      MMKV_KEYS.appPrefs.showWorkoutSummaryAfterFinish,
+    ) ?? true
+  );
+}
+
+export function setShowWorkoutSummaryAfterFinish(enabled: boolean): void {
+  appPrefsStorage.set(
+    MMKV_KEYS.appPrefs.showWorkoutSummaryAfterFinish,
+    enabled,
+  );
+}
+
 export interface PendingCommunityExerciseRecord {
   id: string;
   creatorUserId: string;

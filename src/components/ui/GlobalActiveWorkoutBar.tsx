@@ -1,13 +1,23 @@
 import * as Haptics from 'expo-haptics';
 import { useRouter, useSegments } from 'expo-router';
 import { Dumbbell } from 'lucide-react-native';
-import React, { useCallback, useEffect, useState } from 'react';
-import { AppState, Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  AppState,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+  type LayoutChangeEvent,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import Svg, { Rect } from 'react-native-svg';
 
 import {
   countRemainingWorkoutSets,
 } from '@/domain/widgets/widgetSnapshots';
+import { resolveIdleAutoFinishState } from '@/domain/workouts/idleAutoFinish';
+import { findNextOpenSet } from '@/domain/workouts/nextSet';
 import { formatRestDuration } from '@/domain/workouts/prAndVolume';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { subscribeActiveWorkoutChanged } from '@/features/workouts/activeWorkoutEvents';
@@ -18,6 +28,7 @@ import {
   scheduleRestTimerNotification,
 } from '@/features/workouts/restTimerService';
 import {
+  completeSession,
   getActiveSession,
   updateSessionTimerState,
   type ActiveSessionDetail,
@@ -61,6 +72,9 @@ export function GlobalActiveWorkoutBar({
   const [completingTimerFor, setCompletingTimerFor] = useState<number | null>(
     null,
   );
+  const autoFinishingIdRef = useRef<string | null>(null);
+  const idleLiveSyncedForRef = useRef<string | null>(null);
+  const [cardSize, setCardSize] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
 
   const isInActiveWorkoutScreen =
     segments[0] === 'workout' && segments[1] === 'active';
@@ -135,6 +149,32 @@ export function GlobalActiveWorkoutBar({
     session.timerEndsAtMs !== null &&
     session.timerEndsAtMs > nowMs;
 
+  const idleState = session
+    ? resolveIdleAutoFinishState(session.startedAt, session.exercises, nowMs)
+    : null;
+
+  useEffect(() => {
+    if (!session || !userId || !idleState) return;
+    if (idleState.shouldAutoFinish && autoFinishingIdRef.current !== session.id) {
+      autoFinishingIdRef.current = session.id;
+      void cancelRestTimerNotification();
+      void completeSession(userId, session.id, {
+        saveChangesToTemplate: false,
+        completedAtOverrideMs: idleState.finishCompletedAtMs,
+      }).then(() => loadSession());
+      return;
+    }
+    if (idleState.isWarningActive) {
+      const key = `${session.id}:${idleState.anchorMs}`;
+      if (idleLiveSyncedForRef.current !== key) {
+        idleLiveSyncedForRef.current = key;
+        void import('@/features/widgets/liveWorkoutBridge')
+          .then((mod) => mod.syncActiveWorkoutLiveSurface(session, nowMs))
+          .catch(() => undefined);
+      }
+    }
+  }, [idleState, loadSession, nowMs, session, userId]);
+
   useEffect(() => {
     if (!session || isHiddenRoute) {
       return;
@@ -196,6 +236,7 @@ export function GlobalActiveWorkoutBar({
 
   const handleSkip = useCallback(async () => {
     if (!userId || !session) return;
+    const next = findNextOpenSet(session.exercises, session.timerActiveSetId);
     await cancelRestTimerNotification();
     await updateSessionTimerState(userId, session.id, {
       timerEndsAtMs: null,
@@ -204,7 +245,15 @@ export function GlobalActiveWorkoutBar({
       timerKind: null,
     });
     await loadSession();
-  }, [loadSession, session, userId]);
+    router.push({
+      pathname: '/workout/active',
+      params: {
+        focusExerciseId: next?.exerciseId ?? '',
+        focusSetId: next?.setId ?? '',
+        focusSeq: String(Date.now()),
+      },
+    });
+  }, [loadSession, router, session, userId]);
 
   const handleLongPress = useCallback(() => {
     if (!userId || !session) return;
@@ -215,11 +264,24 @@ export function GlobalActiveWorkoutBar({
       userId,
       session,
       requireSimpleConfirm: true,
-      onFinished: (sessionId) => {
-        router.replace(`/workout/summary/${sessionId}`);
+      onFinished: (sessionId, showSummary) => {
+        if (showSummary) {
+          router.replace(`/workout/summary/${sessionId}`);
+        } else {
+          router.replace('/(tabs)');
+        }
       },
     });
   }, [router, session, userId]);
+
+  const handleCardLayout = useCallback((event: LayoutChangeEvent) => {
+    const { width, height } = event.nativeEvent.layout;
+    setCardSize((prev) =>
+      Math.abs(prev.w - width) < 1 && Math.abs(prev.h - height) < 1
+        ? prev
+        : { w: width, h: height },
+    );
+  }, []);
 
   const isVisible =
     !isHiddenRoute && session !== null && !isSessionPendingStart(session.id);
@@ -242,6 +304,17 @@ export function GlobalActiveWorkoutBar({
   const safeTotalMs = Math.max(1000, (session.timerTotalSeconds ?? 60) * 1000);
   const progress = Math.max(0, Math.min(1, remainingMs / safeTotalMs));
 
+  const showIdleBorder = Boolean(idleState?.isWarningActive && !hasTimer);
+  const idleBorderRadius = radii.xl;
+  const idleStroke = 2;
+  const innerW = Math.max(0, cardSize.w - idleStroke);
+  const innerH = Math.max(0, cardSize.h - idleStroke);
+  const perimeter =
+    innerW > 0 && innerH > 0
+      ? 2 * (innerW + innerH) - (8 - 2 * Math.PI) * Math.min(idleBorderRadius, innerH / 2)
+      : 0;
+  const idleDashOffset = perimeter * (1 - (idleState?.remainingFraction ?? 1));
+
   return (
     <View
       style={[
@@ -253,6 +326,7 @@ export function GlobalActiveWorkoutBar({
       ]}
     >
       <View
+        onLayout={handleCardLayout}
         style={[
           styles.card,
           {
@@ -263,6 +337,26 @@ export function GlobalActiveWorkoutBar({
           },
         ]}
       >
+        {showIdleBorder && cardSize.w > 0 && cardSize.h > 0 ? (
+          <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+            <Svg width={cardSize.w} height={cardSize.h}>
+              <Rect
+                x={idleStroke / 2}
+                y={idleStroke / 2}
+                width={innerW}
+                height={innerH}
+                rx={Math.min(idleBorderRadius, innerH / 2)}
+                ry={Math.min(idleBorderRadius, innerH / 2)}
+                fill="none"
+                stroke={tokens.accent.accentFill}
+                strokeWidth={idleStroke}
+                strokeOpacity={0.65}
+                strokeDasharray={`${perimeter}`}
+                strokeDashoffset={idleDashOffset}
+              />
+            </Svg>
+          </View>
+        ) : null}
         {hasTimer ? (
           <View style={[styles.progressTrack, { backgroundColor: tokens.inset }]}>
             <View
@@ -304,8 +398,10 @@ export function GlobalActiveWorkoutBar({
             </View>
             <Text style={[styles.meta, { color: tokens.inkSecondary }]}>
               {formatElapsedDuration(elapsedSec)} · {remainingSets}{' '}
-              {remainingSets === 1 ? 'Satz offen' : 'Sätze offen'} · Halten zum
-              Beenden
+              {remainingSets === 1 ? 'Satz offen' : 'Sätze offen'}
+              {showIdleBorder && idleState
+                ? ` · Auto-Ende in ${Math.max(1, Math.ceil(idleState.remainingMs / 60000))}m`
+                : ' · Halten zum Beenden'}
             </Text>
           </View>
 

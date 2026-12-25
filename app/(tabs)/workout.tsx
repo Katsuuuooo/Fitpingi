@@ -176,8 +176,10 @@ export default function WorkoutTabScreen() {
                   userId,
                   session: activeSession,
                   requireSimpleConfirm: true,
-                  onFinished: (sessionId) => {
-                    router.replace(`/workout/summary/${sessionId}`);
+                  onFinished: (sessionId, showSummary) => {
+                    if (showSummary) {
+                      router.replace(`/workout/summary/${sessionId}`);
+                    }
                   },
                 });
               }}

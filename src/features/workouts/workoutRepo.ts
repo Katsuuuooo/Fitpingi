@@ -2326,9 +2326,14 @@ export async function hasTemplateDivergence(
 export async function completeSession(
   userId: string,
   sessionId: string,
-  options: { saveChangesToTemplate: boolean; nowMs?: number },
+  options: {
+    saveChangesToTemplate: boolean;
+    nowMs?: number;
+    completedAtOverrideMs?: number;
+  },
 ): Promise<void> {
   const nowMs = options.nowMs ?? Date.now();
+  const completedAtMs = options.completedAtOverrideMs ?? nowMs;
   let completedExerciseKeys: string[] = [];
 
   await runInTransaction(async () => {
@@ -2578,7 +2583,7 @@ export async function completeSession(
       .update(workoutSessions)
       .set({
         status: 'completed',
-        completedAt: nowMs,
+        completedAt: completedAtMs,
         timerEndsAtMs: null,
         timerTotalSeconds: null,
         timerActiveSetId: null,
@@ -2595,7 +2600,7 @@ export async function completeSession(
       nowMs,
       row: sessionToRow(session, {
         status: 'completed',
-        completed_at: nowMs,
+        completed_at: completedAtMs,
         timer_ends_at_ms: null,
         timer_total_seconds: null,
         timer_active_set_id: null,
