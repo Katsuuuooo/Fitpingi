@@ -41,6 +41,7 @@ import {
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { KeyboardStickyView } from 'react-native-keyboard-controller';
 import Animated, {
+  Easing,
   FadeIn,
   FadeInDown,
   FadeInUp,
@@ -51,6 +52,7 @@ import Animated, {
   useAnimatedStyle,
   useSharedValue,
   withSpring,
+  withTiming,
   type SharedValue,
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -91,6 +93,7 @@ import {
   beginDragCollapse,
   computeItemShifts,
   computePlaceholderTop,
+  computeSlotBounds,
   endDragRestore,
   reorderArray,
   resolveInsertionIndex,
@@ -203,6 +206,10 @@ const EXERCISE_COLLAPSED_FALLBACK_HEIGHT = 76;
 const DRAG_AUTOSCROLL_EDGE_PX = 84;
 const DRAG_AUTOSCROLL_MAX_SPEED = 12;
 
+const COLLAPSE_LAYOUT_TRANSITION = LinearTransition.duration(210).easing(
+  Easing.out(Easing.cubic),
+);
+
 function DraggableExerciseSlot({
   exerciseId,
   index,
@@ -210,6 +217,8 @@ function DraggableExerciseSlot({
   isCollapsed,
   shiftY,
   dragYSV,
+  instantResetSV,
+  disableLayoutAnim,
   onMeasure,
   children,
 }: {
@@ -219,6 +228,8 @@ function DraggableExerciseSlot({
   isCollapsed: boolean;
   shiftY: number;
   dragYSV: SharedValue<number>;
+  instantResetSV: SharedValue<number>;
+  disableLayoutAnim: boolean;
   onMeasure: (
     exerciseId: string,
     index: number,
@@ -231,8 +242,12 @@ function DraggableExerciseSlot({
   const shiftSV = useSharedValue(0);
 
   useEffect(() => {
+    if (instantResetSV.get() === 1) {
+      shiftSV.set(shiftY);
+      return;
+    }
     shiftSV.set(withSpring(shiftY, DRAG_SPRING_CONFIG));
-  }, [shiftSV, shiftY]);
+  }, [instantResetSV, shiftSV, shiftY]);
 
   const animStyle = useAnimatedStyle(() => {
     if (isDragged) {
@@ -264,7 +279,7 @@ function DraggableExerciseSlot({
 
   return (
     <Animated.View
-      layout={LinearTransition.springify().damping(16).stiffness(240).mass(0.75)}
+      layout={disableLayoutAnim ? undefined : COLLAPSE_LAYOUT_TRANSITION}
       onLayout={handleLayout}
       style={animStyle}
     >
@@ -326,8 +341,6 @@ function FreshExerciseDragGrip({
         })
         .onFinalize(() => {
           'worklet';
-          scrollDeltaSV.set(0);
-          dragYSV.set(0);
           runOnJS(onDragFinalize)();
         }),
     [dragYSV, exerciseId, index, onDragEnd, onDragFinalize, onDragMove, onDragStart, scrollDeltaSV],
@@ -391,7 +404,11 @@ export default function ActiveWorkoutScreen() {
   const autoScrollTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const dragYSV = useSharedValue(0);
   const scrollDeltaSV = useSharedValue(0);
+  const instantResetSV = useSharedValue(0);
   const placeholderTopSV = useSharedValue(0);
+  const didHandleDragEndRef = useRef(false);
+  const isSettlingRef = useRef(false);
+  const [disableLayoutAnim, setDisableLayoutAnim] = useState(false);
   const [scrollLocked, setScrollLocked] = useState(false);
   const dragAccordionRef = useRef<DragAccordionState>({
     draggingId: null,
@@ -1120,8 +1137,11 @@ export default function ActiveWorkoutScreen() {
 
   const handleFreshDragStart = useCallback(
     (exerciseId: string, index: number, absoluteY: number) => {
+      if (isSettlingRef.current) return;
       const currentSession = sessionRef.current;
       if (!currentSession) return;
+      didHandleDragEndRef.current = false;
+      instantResetSV.set(0);
       void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(
         () => undefined,
       );
@@ -1147,7 +1167,14 @@ export default function ActiveWorkoutScreen() {
         placeholderHeight: heights[index] ?? EXERCISE_COLLAPSED_FALLBACK_HEIGHT,
       });
     },
-    [getDragHeights, openExerciseId, placeholderTopSV, scrollDeltaSV, startAutoScrollLoop],
+    [
+      getDragHeights,
+      instantResetSV,
+      openExerciseId,
+      placeholderTopSV,
+      scrollDeltaSV,
+      startAutoScrollLoop,
+    ],
   );
 
   const handleFreshDragMove = useCallback(
@@ -1160,40 +1187,76 @@ export default function ActiveWorkoutScreen() {
     [scrollDeltaSV, updateDragTargetForTranslation],
   );
 
-  const finishFreshDragVisuals = useCallback(
-    (nextAnchorId?: string | null) => {
+  const commitDragResultAfterSettle = useCallback(
+    (reordered: ActiveExerciseDetail[] | null, nextAnchorId: string | null) => {
+      const currentSession = sessionRef.current;
+      isSettlingRef.current = false;
       stopAutoScroll();
-      scrollDeltaSV.set(0);
       lastDragTargetRef.current = null;
       setScrollLocked(false);
+
       const { nextExpandedId, nextState } = endDragRestore(
         dragAccordionRef.current,
       );
       dragAccordionRef.current = nextState;
+
+      // Reset shared transforms synchronously on the exact frame the array reorders
+      // so the settled card and shifted neighbors do not teleport or spring backwards.
+      instantResetSV.set(1);
+      scrollDeltaSV.set(0);
+      dragYSV.set(0);
+      setDisableLayoutAnim(true);
+
+      if (reordered) {
+        setSession((prev) => (prev ? { ...prev, exercises: reordered } : prev));
+      }
       setDragVisual({
         fromIndex: null,
         targetIndex: null,
         shifts: [],
         placeholderHeight: EXERCISE_COLLAPSED_FALLBACK_HEIGHT,
       });
-      // Always anchor the override to the post-reorder currentExerciseId so
-      // collapsed exercises stay collapsed and the previously open exercise
-      // stays open even when slot 0 changes.
-      const anchor =
-        nextAnchorId !== undefined ? nextAnchorId : currentExerciseId;
+      // Always anchor override to post-reorder currentExerciseId so collapsed
+      // exercises stay collapsed and previously open exercises stay open.
       setAccordionOverride({
-        anchor,
+        anchor: nextAnchorId,
         openId: nextExpandedId,
       });
+
+      requestAnimationFrame(() => {
+        instantResetSV.set(0);
+        setDisableLayoutAnim(false);
+      });
+
+      if (reordered && currentSession && userId) {
+        void reorderSessionExercises(
+          userId,
+          currentSession.id,
+          reordered.map((item) => item.id),
+        );
+      }
     },
-    [currentExerciseId, scrollDeltaSV, stopAutoScroll],
+    [dragYSV, instantResetSV, scrollDeltaSV, stopAutoScroll, userId],
   );
+
+  const finishFreshDragVisuals = useCallback(() => {
+    // Do not clobber an active settle animation or a finished onEnd commit.
+    if (didHandleDragEndRef.current || isSettlingRef.current) {
+      return;
+    }
+    if (dragAccordionRef.current.draggingId === null) {
+      return;
+    }
+    commitDragResultAfterSettle(null, currentExerciseId);
+  }, [commitDragResultAfterSettle, currentExerciseId]);
 
   const handleFreshDragEnd = useCallback(
     (fromIndex: number, effectiveTranslationY: number) => {
+      didHandleDragEndRef.current = true;
+      stopAutoScroll();
       const currentSession = sessionRef.current;
       if (!currentSession || !userId) {
-        finishFreshDragVisuals();
+        commitDragResultAfterSettle(null, currentExerciseId);
         return;
       }
       const heights = getDragHeights(
@@ -1206,6 +1269,7 @@ export default function ActiveWorkoutScreen() {
         heights,
         spacing.md,
       );
+
       if (toIndex !== fromIndex) {
         const reordered = reorderArray(
           currentSession.exercises,
@@ -1213,21 +1277,59 @@ export default function ActiveWorkoutScreen() {
           toIndex,
         );
         const nextCurrentId = resolveCurrentExerciseId(reordered);
-        finishFreshDragVisuals(nextCurrentId);
+        const bounds = computeSlotBounds(
+          heights,
+          spacing.md,
+          EXERCISE_COLLAPSED_FALLBACK_HEIGHT,
+        );
+        const fromTop = bounds[fromIndex]?.top ?? 0;
+        const targetTop = computePlaceholderTop(
+          fromIndex,
+          toIndex,
+          heights,
+          spacing.md,
+        );
+        const settleY = targetTop - fromTop;
+        isSettlingRef.current = true;
         void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(
           () => undefined,
         );
-        setSession((prev) => (prev ? { ...prev, exercises: reordered } : prev));
-        void reorderSessionExercises(
-          userId,
-          currentSession.id,
-          reordered.map((item) => item.id),
-        ).then(() => reloadRef.current());
+        dragYSV.set(
+          withTiming(
+            settleY,
+            { duration: 150, easing: Easing.out(Easing.cubic) },
+            (finished) => {
+              'worklet';
+              if (finished) {
+                runOnJS(commitDragResultAfterSettle)(reordered, nextCurrentId);
+              }
+            },
+          ),
+        );
       } else {
-        finishFreshDragVisuals(currentExerciseId);
+        isSettlingRef.current = true;
+        dragYSV.set(
+          withTiming(
+            0,
+            { duration: 140, easing: Easing.out(Easing.cubic) },
+            (finished) => {
+              'worklet';
+              if (finished) {
+                runOnJS(commitDragResultAfterSettle)(null, currentExerciseId);
+              }
+            },
+          ),
+        );
       }
     },
-    [currentExerciseId, finishFreshDragVisuals, getDragHeights, userId],
+    [
+      commitDragResultAfterSettle,
+      currentExerciseId,
+      dragYSV,
+      getDragHeights,
+      stopAutoScroll,
+      userId,
+    ],
   );
 
   const toggleExerciseCollapsed = useCallback(
@@ -1812,6 +1914,8 @@ export default function ActiveWorkoutScreen() {
               isCollapsed={isCollapsed}
               shiftY={dragVisual.shifts[exIdx] ?? 0}
               dragYSV={dragYSV}
+              instantResetSV={instantResetSV}
+              disableLayoutAnim={disableLayoutAnim}
               onMeasure={handleMeasureSlot}
             >
             <HairlineCard padding="compact">
@@ -2314,28 +2418,6 @@ export default function ActiveWorkoutScreen() {
           );
         })}
         </View>
-
-        {!isPendingStart ? (
-          <Pressable
-            accessibilityRole="button"
-            onPress={handleDiscard}
-            style={({ pressed }) => [
-              styles.discardBtn,
-              {
-                borderColor: tokens.semantic.error.border,
-                backgroundColor: tokens.semantic.error.subtleBg,
-                opacity: pressed ? 0.8 : 1,
-              },
-            ]}
-          >
-            <Trash2 size={16} strokeWidth={1.75} color={tokens.semantic.error.fg} />
-            <Text
-              style={[styles.discardText, { color: tokens.semantic.error.fg }]}
-            >
-              Training verwerfen
-            </Text>
-          </Pressable>
-        ) : null}
       </ScrollView>
 
       {/* Keyboard-attached >= 44pt Stepper & Vorwert Accessory Bar (DESIGN.md §6.1) */}
@@ -2828,49 +2910,49 @@ export default function ActiveWorkoutScreen() {
                 },
               ]}
             >
-              <Plus size={16} strokeWidth={2} color={tokens.ink} />
+              <Plus size={13} strokeWidth={2} color={tokens.ink} />
               <Text
                 numberOfLines={1}
                 adjustsFontSizeToFit
-                minimumFontScale={0.82}
+                minimumFontScale={0.78}
                 style={[styles.pinnedAddText, { color: tokens.ink }]}
               >
                 Übung hinzufügen
               </Text>
             </Pressable>
 
-            {isPendingStart ? (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Vorbereitung abbrechen"
-                onPress={handleDiscard}
-                style={({ pressed }) => [
-                  styles.pinnedAddBtn,
-                  {
-                    backgroundColor: tokens.semantic.error.subtleBg,
-                    borderColor: tokens.semantic.error.border,
-                    opacity: pressed ? 0.8 : 1,
-                  },
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={
+                isPendingStart ? 'Vorbereitung abbrechen' : 'Training verwerfen'
+              }
+              onPress={handleDiscard}
+              style={({ pressed }) => [
+                styles.pinnedAddBtn,
+                {
+                  backgroundColor: tokens.semantic.error.subtleBg,
+                  borderColor: tokens.semantic.error.border,
+                  opacity: pressed ? 0.8 : 1,
+                },
+              ]}
+            >
+              <Trash2
+                size={13}
+                strokeWidth={1.75}
+                color={tokens.semantic.error.fg}
+              />
+              <Text
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.78}
+                style={[
+                  styles.pinnedAddText,
+                  { color: tokens.semantic.error.fg },
                 ]}
               >
-                <Trash2
-                  size={15}
-                  strokeWidth={1.75}
-                  color={tokens.semantic.error.fg}
-                />
-                <Text
-                  numberOfLines={1}
-                  adjustsFontSizeToFit
-                  minimumFontScale={0.82}
-                  style={[
-                    styles.pinnedAddText,
-                    { color: tokens.semantic.error.fg },
-                  ]}
-                >
-                  Vorbereitung abbrechen
-                </Text>
-              </Pressable>
-            ) : null}
+                {isPendingStart ? 'Vorbereitung abbrechen' : 'Training verwerfen'}
+              </Text>
+            </Pressable>
           </View>
         </View>
       ) : null}
@@ -2939,14 +3021,18 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
-    minHeight: 38,
-    paddingHorizontal: spacing.xs,
+    gap: 4,
+    minHeight: 36,
+    paddingHorizontal: 10,
     borderRadius: radii.full,
     borderWidth: 1,
+    overflow: 'hidden',
   },
   pinnedAddText: {
     ...typography.label,
+    fontSize: 12,
+    lineHeight: 16,
+    flexShrink: 1,
   },
   centered: {
     flex: 1,

@@ -4,16 +4,19 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
+  Easing,
   runOnJS,
   useAnimatedStyle,
   useSharedValue,
   withSpring,
+  withTiming,
   type SharedValue,
 } from 'react-native-reanimated';
 
 import {
   computeItemShifts,
   computePlaceholderTop,
+  computeSlotBounds,
   resolveInsertionIndex,
 } from '@/domain/dnd/dragReorder';
 import type {
@@ -103,6 +106,7 @@ interface CalendarItemProps {
   isDragged: boolean;
   shiftY: number;
   dragYSV: SharedValue<number>;
+  instantResetSV: SharedValue<number>;
   onMeasure: (index: number, height: number) => void;
   onDragStart: (index: number) => void;
   onDragMove: (index: number, translationY: number) => void;
@@ -118,6 +122,7 @@ function DynamicCalendarRow({
   isDragged,
   shiftY,
   dragYSV,
+  instantResetSV,
   onMeasure,
   onDragStart,
   onDragMove,
@@ -129,8 +134,12 @@ function DynamicCalendarRow({
   const shiftSV = useSharedValue(0);
 
   useEffect(() => {
+    if (instantResetSV.get() === 1) {
+      shiftSV.set(shiftY);
+      return;
+    }
     shiftSV.set(withSpring(shiftY, SPRING_CONFIG));
-  }, [shiftSV, shiftY]);
+  }, [instantResetSV, shiftSV, shiftY]);
 
   const animatedStyle = useAnimatedStyle(() => {
     if (isDragged) {
@@ -151,8 +160,8 @@ function DynamicCalendarRow({
   const handleGesture = useMemo(
     () =>
       Gesture.Pan()
-        .activeOffsetY([-4, 4])
-        .failOffsetX([-28, 28])
+        .activeOffsetY([-2, 2])
+        .failOffsetX([-32, 32])
         .shouldCancelWhenOutside(false)
         .onStart(() => {
           'worklet';
@@ -171,7 +180,6 @@ function DynamicCalendarRow({
         })
         .onFinalize(() => {
           'worklet';
-          dragYSV.set(0);
           runOnJS(onDragFinalize)();
         }),
     [dragYSV, index, onDragEnd, onDragFinalize, onDragMove, onDragStart],
@@ -295,7 +303,10 @@ export function DynamicCalendarList({
   const { tokens } = useTheme();
   const heightsRef = useRef<number[]>([]);
   const dragYSV = useSharedValue(0);
+  const instantResetSV = useSharedValue(0);
   const placeholderTopSV = useSharedValue(0);
+  const didEndRef = useRef(false);
+  const isSettlingRef = useRef(false);
 
   const [dragState, setDragState] = useState<{
     fromIndex: number | null;
@@ -324,6 +335,9 @@ export function DynamicCalendarList({
 
   const handleDragStart = useCallback(
     (index: number) => {
+      if (isSettlingRef.current) return;
+      didEndRef.current = false;
+      instantResetSV.set(0);
       void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(
         () => undefined,
       );
@@ -339,7 +353,7 @@ export function DynamicCalendarList({
         placeholderHeight: heights[index] ?? FALLBACK_ROW_HEIGHT,
       });
     },
-    [days.length, getHeights, onDraggingChange, placeholderTopSV],
+    [days.length, getHeights, instantResetSV, onDraggingChange, placeholderTopSV],
   );
 
   const handleDragMove = useCallback(
@@ -380,7 +394,10 @@ export function DynamicCalendarList({
   );
 
   const clearDrag = useCallback(() => {
+    isSettlingRef.current = false;
     lastTargetRef.current = null;
+    instantResetSV.set(1);
+    dragYSV.set(0);
     onDraggingChange?.(false);
     setDragState({
       fromIndex: null,
@@ -388,17 +405,13 @@ export function DynamicCalendarList({
       shifts: [],
       placeholderHeight: FALLBACK_ROW_HEIGHT,
     });
-  }, [onDraggingChange]);
+    requestAnimationFrame(() => {
+      instantResetSV.set(0);
+    });
+  }, [dragYSV, instantResetSV, onDraggingChange]);
 
-  const handleDragEnd = useCallback(
-    (fromIndex: number, translationY: number) => {
-      const heights = getHeights();
-      const toIndex = resolveInsertionIndex(
-        fromIndex,
-        translationY,
-        heights,
-        ROW_GAP,
-      );
+  const commitMoveAfterSettle = useCallback(
+    (fromIndex: number, toIndex: number) => {
       clearDrag();
       if (toIndex !== fromIndex) {
         void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(
@@ -407,7 +420,62 @@ export function DynamicCalendarList({
         onMoveDay(fromIndex, toIndex);
       }
     },
-    [clearDrag, getHeights, onMoveDay],
+    [clearDrag, onMoveDay],
+  );
+
+  const handleDragFinalize = useCallback(() => {
+    if (didEndRef.current || isSettlingRef.current) {
+      return;
+    }
+    clearDrag();
+  }, [clearDrag]);
+
+  const handleDragEnd = useCallback(
+    (fromIndex: number, translationY: number) => {
+      didEndRef.current = true;
+      const heights = getHeights();
+      const toIndex = resolveInsertionIndex(
+        fromIndex,
+        translationY,
+        heights,
+        ROW_GAP,
+      );
+      if (toIndex === fromIndex) {
+        isSettlingRef.current = true;
+        dragYSV.set(
+          withTiming(
+            0,
+            { duration: 140, easing: Easing.out(Easing.cubic) },
+            (finished) => {
+              'worklet';
+              if (finished) {
+                runOnJS(commitMoveAfterSettle)(fromIndex, toIndex);
+              }
+            },
+          ),
+        );
+        return;
+      }
+
+      const bounds = computeSlotBounds(heights, ROW_GAP, FALLBACK_ROW_HEIGHT);
+      const fromTop = bounds[fromIndex]?.top ?? 0;
+      const targetTop = computePlaceholderTop(fromIndex, toIndex, heights, ROW_GAP);
+      const settleY = targetTop - fromTop;
+      isSettlingRef.current = true;
+      dragYSV.set(
+        withTiming(
+          settleY,
+          { duration: 150, easing: Easing.out(Easing.cubic) },
+          (finished) => {
+            'worklet';
+            if (finished) {
+              runOnJS(commitMoveAfterSettle)(fromIndex, toIndex);
+            }
+          },
+        ),
+      );
+    },
+    [commitMoveAfterSettle, dragYSV, getHeights],
   );
 
   const placeholderStyle = useAnimatedStyle(
@@ -445,11 +513,12 @@ export function DynamicCalendarList({
           isDragged={dragState.fromIndex === idx}
           shiftY={dragState.shifts[idx] ?? 0}
           dragYSV={dragYSV}
+          instantResetSV={instantResetSV}
           onMeasure={handleMeasure}
           onDragStart={handleDragStart}
           onDragMove={handleDragMove}
           onDragEnd={handleDragEnd}
-          onDragFinalize={clearDrag}
+          onDragFinalize={handleDragFinalize}
           onLockScroll={(locked) => onDraggingChange?.(locked)}
         />
       ))}
