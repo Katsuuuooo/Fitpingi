@@ -20,15 +20,12 @@ import type {
   ResolvedScheduleDay,
   ScheduledDayStatus,
 } from '@/domain/planner/scheduler';
+import { DRAG_SPRING } from '@/theme/motion';
 import { MIN_TOUCH_TARGET, radii, spacing } from '@/theme/tokens';
 import { useTheme } from '@/theme/ThemeProvider';
 import { typography } from '@/theme/typography';
 
-const SPRING_CONFIG = {
-  damping: 24,
-  stiffness: 300,
-  mass: 0.7,
-};
+const SPRING_CONFIG = DRAG_SPRING;
 
 const ROW_GAP = spacing.xs;
 const FALLBACK_ROW_HEIGHT = 60;
@@ -111,6 +108,7 @@ interface CalendarItemProps {
   onDragMove: (index: number, translationY: number) => void;
   onDragEnd: (index: number, translationY: number) => void;
   onDragFinalize: () => void;
+  onLockScroll: (locked: boolean) => void;
 }
 
 function DynamicCalendarRow({
@@ -125,6 +123,7 @@ function DynamicCalendarRow({
   onDragMove,
   onDragEnd,
   onDragFinalize,
+  onLockScroll,
 }: CalendarItemProps) {
   const { tokens } = useTheme();
   const shiftSV = useSharedValue(0);
@@ -263,6 +262,9 @@ function DynamicCalendarRow({
             accessibilityRole="button"
             accessibilityLabel={`${weekday} ${dayLine} ${monthLine} ziehen zum Verschieben`}
             hitSlop={8}
+            onTouchStart={() => onLockScroll(true)}
+            onTouchEnd={() => onLockScroll(false)}
+            onTouchCancel={() => onLockScroll(false)}
             style={styles.handle}
           >
             <GripVertical
@@ -448,6 +450,7 @@ export function DynamicCalendarList({
           onDragMove={handleDragMove}
           onDragEnd={handleDragEnd}
           onDragFinalize={clearDrag}
+          onLockScroll={(locked) => onDraggingChange?.(locked)}
         />
       ))}
     </View>

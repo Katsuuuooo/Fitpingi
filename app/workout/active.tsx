@@ -30,6 +30,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Alert,
   Keyboard,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -40,8 +41,12 @@ import {
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { KeyboardStickyView } from 'react-native-keyboard-controller';
 import Animated, {
+  FadeIn,
   FadeInDown,
+  FadeInUp,
+  FadeOut,
   FadeOutUp,
+  LinearTransition,
   runOnJS,
   useAnimatedStyle,
   useSharedValue,
@@ -49,7 +54,6 @@ import Animated, {
   type SharedValue,
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Svg, { Rect } from 'react-native-svg';
 
 import {
   ActionButton,
@@ -149,6 +153,7 @@ import {
 } from '@/features/workouts/workoutRepo';
 import { promptFinishActiveWorkout } from '@/features/workouts/finishWorkoutFlow';
 import { isSessionPendingStart } from '@/storage/mmkv';
+import { DRAG_SPRING } from '@/theme/motion';
 import { MIN_TOUCH_TARGET, radii, SCREEN_MARGIN, spacing } from '@/theme/tokens';
 import { useTheme } from '@/theme/ThemeProvider';
 import { typography } from '@/theme/typography';
@@ -193,17 +198,14 @@ interface FocusedFieldCtx {
   prior: PriorSetMatch | null;
 }
 
-const DRAG_SPRING_CONFIG = {
-  damping: 24,
-  stiffness: 300,
-  mass: 0.7,
-};
+const DRAG_SPRING_CONFIG = DRAG_SPRING;
 const EXERCISE_COLLAPSED_FALLBACK_HEIGHT = 76;
 
 function DraggableExerciseSlot({
   exerciseId,
   index,
   isDragged,
+  isCollapsed,
   shiftY,
   dragYSV,
   onMeasure,
@@ -212,9 +214,16 @@ function DraggableExerciseSlot({
   exerciseId: string;
   index: number;
   isDragged: boolean;
+  isCollapsed: boolean;
   shiftY: number;
   dragYSV: SharedValue<number>;
-  onMeasure: (exerciseId: string, index: number, height: number, y: number) => void;
+  onMeasure: (
+    exerciseId: string,
+    index: number,
+    height: number,
+    y: number,
+    isCollapsed: boolean,
+  ) => void;
   children: React.ReactNode;
 }) {
   const shiftSV = useSharedValue(0);
@@ -245,13 +254,18 @@ function DraggableExerciseSlot({
         index,
         e.nativeEvent.layout.height,
         e.nativeEvent.layout.y,
+        isCollapsed,
       );
     },
-    [exerciseId, index, onMeasure],
+    [exerciseId, index, isCollapsed, onMeasure],
   );
 
   return (
-    <Animated.View onLayout={handleLayout} style={animStyle}>
+    <Animated.View
+      layout={LinearTransition.springify().damping(16).stiffness(240).mass(0.75)}
+      onLayout={handleLayout}
+      style={animStyle}
+    >
       {children}
     </Animated.View>
   );
@@ -354,15 +368,12 @@ export default function ActiveWorkoutScreen() {
   const [detailExercise, setDetailExercise] =
     useState<ExerciseDetailSheetData | null>(null);
   const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
-  const [screenSize, setScreenSize] = useState<{ w: number; h: number }>({
-    w: 0,
-    h: 0,
-  });
   const autoFinishingIdRef = useRef<string | null>(null);
 
   // Fresh drag-and-drop state (Focus 2 + Item 13)
   const slotYRef = useRef<Record<string, number>>({});
   const slotHeightRef = useRef<Record<string, number>>({});
+  const collapsedHeightRef = useRef<Record<string, number>>({});
   const dragYSV = useSharedValue(0);
   const placeholderTopSV = useSharedValue(0);
   const [scrollLocked, setScrollLocked] = useState(false);
@@ -621,40 +632,56 @@ export default function ActiveWorkoutScreen() {
     }
   }, [idleState, isPendingStart, router, session, userId]);
 
-  // Display Auto-Ende countdown in the screen header right next to "Zurück" & "Aktives Training" (item 9 & 10).
+  // Display red Auto-Ende pill in the screen header without iOS 26 glass button wrapper.
   useEffect(() => {
-    navigation.setOptions({
-      headerRight:
-        showIdleWarning && idleState
-          ? () => (
-              <View
-                style={[
-                  styles.headerTimerPill,
-                  {
-                    backgroundColor: tokens.accent.accentSubtleBg,
-                    borderColor: tokens.accent.accentBorder,
-                  },
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.headerTimerText,
-                    { color: tokens.accent.accentText },
-                  ]}
-                >
-                  Auto-Ende {formatIdleCountdown(idleState.remainingMs)}
-                </Text>
-              </View>
-            )
+    const timerPill =
+      showIdleWarning && idleState ? (
+        <View
+          style={[
+            styles.headerTimerPill,
+            {
+              backgroundColor: tokens.semantic.error.subtleBg,
+              borderColor: tokens.semantic.error.border,
+            },
+          ]}
+        >
+          <Text
+            style={[
+              styles.headerTimerText,
+              { color: tokens.semantic.error.fg },
+            ]}
+          >
+            Auto-Ende {formatIdleCountdown(idleState.remainingMs)}
+          </Text>
+        </View>
+      ) : null;
+
+    if (Platform.OS === 'ios') {
+      navigation.setOptions({
+        headerRight: undefined,
+        unstable_headerRightItems: timerPill
+          ? () => [
+              {
+                type: 'custom' as const,
+                element: timerPill,
+                hidesSharedBackground: true,
+              },
+            ]
           : undefined,
+      } as never);
+      return;
+    }
+
+    navigation.setOptions({
+      headerRight: timerPill ? () => timerPill : undefined,
     });
   }, [
     idleState,
     navigation,
     showIdleWarning,
-    tokens.accent.accentBorder,
-    tokens.accent.accentSubtleBg,
-    tokens.accent.accentText,
+    tokens.semantic.error.border,
+    tokens.semantic.error.fg,
+    tokens.semantic.error.subtleBg,
   ]);
 
   useEffect(() => {
@@ -890,21 +917,79 @@ export default function ActiveWorkoutScreen() {
     reloadRef.current = reload;
   }, [reload]);
 
+  const getDragHeights = useCallback((exercises: readonly ActiveExerciseDetail[]) => {
+    const measured = Object.values(collapsedHeightRef.current).filter(
+      (h) => Number.isFinite(h) && h > 0,
+    );
+    const avgCollapsed =
+      measured.length > 0
+        ? measured.reduce((sum, h) => sum + h, 0) / measured.length
+        : EXERCISE_COLLAPSED_FALLBACK_HEIGHT;
+    return exercises.map(
+      (ex) => collapsedHeightRef.current[ex.id] ?? avgCollapsed,
+    );
+  }, []);
+
+  const syncDragPlaceholderFromMeasured = useCallback(() => {
+    const currentSession = sessionRef.current;
+    if (!currentSession) return;
+    setDragVisual((prev) => {
+      if (prev.fromIndex === null || prev.targetIndex === null) return prev;
+      const heights = getDragHeights(currentSession.exercises);
+      const nextPlaceholderHeight =
+        heights[prev.fromIndex] ?? EXERCISE_COLLAPSED_FALLBACK_HEIGHT;
+      const nextPlaceholderTop = computePlaceholderTop(
+        prev.fromIndex,
+        prev.targetIndex,
+        heights,
+        spacing.md,
+      );
+      const nextShifts = computeItemShifts(
+        prev.fromIndex,
+        prev.targetIndex,
+        heights,
+        spacing.md,
+      );
+      placeholderTopSV.set(withSpring(nextPlaceholderTop, DRAG_SPRING_CONFIG));
+      const sameHeight =
+        Math.abs(prev.placeholderHeight - nextPlaceholderHeight) < 0.5;
+      const sameShifts =
+        prev.shifts.length === nextShifts.length &&
+        prev.shifts.every((val, idx) => Math.abs(val - nextShifts[idx]!) < 0.5);
+      if (sameHeight && sameShifts) return prev;
+      return {
+        ...prev,
+        shifts: nextShifts,
+        placeholderHeight: nextPlaceholderHeight,
+      };
+    });
+  }, [getDragHeights, placeholderTopSV]);
+
   const handleMeasureSlot = useCallback(
-    (exerciseId: string, _index: number, height: number, y: number) => {
+    (
+      exerciseId: string,
+      _index: number,
+      height: number,
+      y: number,
+      isCollapsed: boolean,
+    ) => {
       if (height > 0) {
         slotHeightRef.current[exerciseId] = height;
+        if (isCollapsed) {
+          const prev = collapsedHeightRef.current[exerciseId];
+          collapsedHeightRef.current[exerciseId] = height;
+          if (
+            dragAccordionRef.current.draggingId !== null &&
+            (prev === undefined || Math.abs(prev - height) >= 0.5)
+          ) {
+            syncDragPlaceholderFromMeasured();
+          }
+        }
       }
       slotYRef.current[exerciseId] = y;
     },
-    [],
+    [syncDragPlaceholderFromMeasured],
   );
-
-  const getDragHeights = useCallback((exercises: readonly ActiveExerciseDetail[]) => {
-    return exercises.map(
-      () => EXERCISE_COLLAPSED_FALLBACK_HEIGHT,
-    );
-  }, []);
 
   const handleFreshDragStart = useCallback(
     (exerciseId: string, index: number) => {
@@ -968,26 +1053,32 @@ export default function ActiveWorkoutScreen() {
     [getDragHeights, placeholderTopSV],
   );
 
-  const finishFreshDragVisuals = useCallback(() => {
-    lastDragTargetRef.current = null;
-    setScrollLocked(false);
-    const { nextExpandedId, nextState } = endDragRestore(
-      dragAccordionRef.current,
-    );
-    dragAccordionRef.current = nextState;
-    setDragVisual({
-      fromIndex: null,
-      targetIndex: null,
-      shifts: [],
-      placeholderHeight: EXERCISE_COLLAPSED_FALLBACK_HEIGHT,
-    });
-    if (nextExpandedId !== null) {
+  const finishFreshDragVisuals = useCallback(
+    (nextAnchorId?: string | null) => {
+      lastDragTargetRef.current = null;
+      setScrollLocked(false);
+      const { nextExpandedId, nextState } = endDragRestore(
+        dragAccordionRef.current,
+      );
+      dragAccordionRef.current = nextState;
+      setDragVisual({
+        fromIndex: null,
+        targetIndex: null,
+        shifts: [],
+        placeholderHeight: EXERCISE_COLLAPSED_FALLBACK_HEIGHT,
+      });
+      // Always anchor the override to the post-reorder currentExerciseId so
+      // collapsed exercises stay collapsed and the previously open exercise
+      // stays open even when slot 0 changes.
+      const anchor =
+        nextAnchorId !== undefined ? nextAnchorId : currentExerciseId;
       setAccordionOverride({
-        anchor: currentExerciseId,
+        anchor,
         openId: nextExpandedId,
       });
-    }
-  }, [currentExerciseId]);
+    },
+    [currentExerciseId],
+  );
 
   const handleFreshDragEnd = useCallback(
     (fromIndex: number, translationY: number) => {
@@ -1003,13 +1094,14 @@ export default function ActiveWorkoutScreen() {
         heights,
         spacing.md,
       );
-      finishFreshDragVisuals();
       if (toIndex !== fromIndex) {
         const reordered = reorderArray(
           currentSession.exercises,
           fromIndex,
           toIndex,
         );
+        const nextCurrentId = resolveCurrentExerciseId(reordered);
+        finishFreshDragVisuals(nextCurrentId);
         void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(
           () => undefined,
         );
@@ -1019,9 +1111,11 @@ export default function ActiveWorkoutScreen() {
           currentSession.id,
           reordered.map((item) => item.id),
         ).then(() => reloadRef.current());
+      } else {
+        finishFreshDragVisuals(currentExerciseId);
       }
     },
-    [finishFreshDragVisuals, getDragHeights, userId],
+    [currentExerciseId, finishFreshDragVisuals, getDragHeights, userId],
   );
 
   const toggleExerciseCollapsed = useCallback(
@@ -1320,45 +1414,13 @@ export default function ActiveWorkoutScreen() {
 
   const isDragMode = dragVisual.fromIndex !== null;
 
-  const screenBorderStroke = 3;
-  const screenInnerW = Math.max(0, screenSize.w - screenBorderStroke);
-  const screenInnerH = Math.max(0, screenSize.h - screenBorderStroke);
-  const screenPerimeter =
-    screenInnerW > 0 && screenInnerH > 0 ? 2 * (screenInnerW + screenInnerH) : 0;
-  const screenDashOffset =
-    screenPerimeter *
-    (1 - Math.max(0, Math.min(1, idleState?.remainingFraction ?? 0)));
+  const idleProgress = Math.max(
+    0,
+    Math.min(1, idleState?.remainingFraction ?? 0),
+  );
 
   return (
-    <View
-      onLayout={(e) => {
-        const { width, height } = e.nativeEvent.layout;
-        setScreenSize((prev) =>
-          Math.abs(prev.w - width) < 1 && Math.abs(prev.h - height) < 1
-            ? prev
-            : { w: width, h: height },
-        );
-      }}
-      style={[styles.screen, { backgroundColor: tokens.canvas }]}
-    >
-      {showIdleWarning && screenSize.w > 0 && screenSize.h > 0 ? (
-        <View pointerEvents="none" style={styles.fullscreenBorderOverlay}>
-          <Svg width={screenSize.w} height={screenSize.h}>
-            <Rect
-              x={screenBorderStroke / 2}
-              y={screenBorderStroke / 2}
-              width={screenInnerW}
-              height={screenInnerH}
-              fill="none"
-              stroke={tokens.accent.accentFill}
-              strokeWidth={screenBorderStroke}
-              strokeOpacity={0.9}
-              strokeDasharray={`${screenPerimeter}`}
-              strokeDashoffset={screenDashOffset}
-            />
-          </Svg>
-        </View>
-      ) : null}
+    <View style={[styles.screen, { backgroundColor: tokens.canvas }]}>
       {/* Sticky top session header */}
       <View
         style={[
@@ -1471,6 +1533,26 @@ export default function ActiveWorkoutScreen() {
         </View>
       </View>
 
+      {showIdleWarning ? (
+        <View
+          accessibilityLabel="Auto-Ende Countdown-Balken"
+          style={[
+            styles.idleBarTrack,
+            { backgroundColor: tokens.semantic.error.subtleBg },
+          ]}
+        >
+          <View
+            style={[
+              styles.idleBarFill,
+              {
+                width: `${idleProgress * 100}%`,
+                backgroundColor: tokens.semantic.error.fg,
+              },
+            ]}
+          />
+        </View>
+      ) : null}
+
       {isPendingStart ? (
         <View
           style={[
@@ -1493,7 +1575,9 @@ export default function ActiveWorkoutScreen() {
           </Text>
         </View>
       ) : session.timerEndsAtMs && session.timerEndsAtMs > clockMs ? (
-        <View
+        <Animated.View
+          entering={FadeInUp.springify().damping(15).stiffness(240).mass(0.75)}
+          exiting={FadeOutUp.duration(160)}
           style={[
             styles.pinnedTimerWrap,
             {
@@ -1510,7 +1594,7 @@ export default function ActiveWorkoutScreen() {
             onSkip={() => void handleSkipTimer()}
             onComplete={() => void handleTimerComplete()}
           />
-        </View>
+        </Animated.View>
       ) : null}
 
       {activeCheer ? (
@@ -1566,7 +1650,6 @@ export default function ActiveWorkoutScreen() {
               {
                 height: dragVisual.placeholderHeight,
                 borderColor: tokens.accent.accentBorder,
-                backgroundColor: tokens.accent.accentSubtleBg,
               },
               placeholderAnimatedStyle,
             ]}
@@ -1605,6 +1688,7 @@ export default function ActiveWorkoutScreen() {
               exerciseId={ex.id}
               index={exIdx}
               isDragged={isDragging}
+              isCollapsed={isCollapsed}
               shiftY={dragVisual.shifts[exIdx] ?? 0}
               dragYSV={dragYSV}
               onMeasure={handleMeasureSlot}
@@ -1760,7 +1844,10 @@ export default function ActiveWorkoutScreen() {
                 </View>
 
                 {!isCollapsed ? (
-                  <>
+                  <Animated.View
+                    entering={FadeIn.duration(160)}
+                    exiting={FadeOut.duration(120)}
+                  >
                     {/* Active Exercise Note Banner */}
                     {ex.exerciseNote ? (
                       <Pressable
@@ -2097,7 +2184,7 @@ export default function ActiveWorkoutScreen() {
                         </Text>
                       </Pressable>
                     </View>
-                  </>
+                  </Animated.View>
                 ) : null}
               </View>
             </HairlineCard>
@@ -2620,7 +2707,12 @@ export default function ActiveWorkoutScreen() {
               ]}
             >
               <Plus size={16} strokeWidth={2} color={tokens.ink} />
-              <Text style={[styles.pinnedAddText, { color: tokens.ink }]}>
+              <Text
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.82}
+                style={[styles.pinnedAddText, { color: tokens.ink }]}
+              >
                 Übung hinzufügen
               </Text>
             </Pressable>
@@ -2645,6 +2737,9 @@ export default function ActiveWorkoutScreen() {
                   color={tokens.semantic.error.fg}
                 />
                 <Text
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.82}
                   style={[
                     styles.pinnedAddText,
                     { color: tokens.semantic.error.fg },
@@ -2666,9 +2761,13 @@ const styles = StyleSheet.create({
     flex: 1,
     position: 'relative',
   },
-  fullscreenBorderOverlay: {
-    ...StyleSheet.absoluteFill,
-    zIndex: 99,
+  idleBarTrack: {
+    height: 4,
+    width: '100%',
+    overflow: 'hidden',
+  },
+  idleBarFill: {
+    height: '100%',
   },
   headerTimerPill: {
     paddingHorizontal: spacing.xs,
@@ -2690,7 +2789,7 @@ const styles = StyleSheet.create({
     top: 0,
     borderRadius: radii.lg,
     borderWidth: 1.5,
-    borderStyle: 'dashed',
+    borderStyle: 'solid',
     zIndex: 0,
   },
   dragGripBtn: {
@@ -2706,19 +2805,21 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   pinnedFooterRow: {
+    width: '100%',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    flexWrap: 'wrap',
     gap: spacing.xs,
   },
   pinnedAddBtn: {
+    flex: 1,
+    minWidth: 0,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
     minHeight: 38,
-    paddingHorizontal: spacing.md,
+    paddingHorizontal: spacing.xs,
     borderRadius: radii.full,
     borderWidth: 1,
   },

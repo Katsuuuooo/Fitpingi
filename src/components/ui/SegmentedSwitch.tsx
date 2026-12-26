@@ -1,15 +1,22 @@
 import * as Haptics from 'expo-haptics';
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Platform,
   Pressable,
   StyleSheet,
   Text,
   View,
+  type LayoutChangeEvent,
   type StyleProp,
   type ViewStyle,
 } from 'react-native';
+import Animated, {
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+} from 'react-native-reanimated';
 
+import { BOUNCY_SPRING } from '@/theme/motion';
 import {
   MIN_TOUCH_TARGET,
   NO_SHADOW,
@@ -49,6 +56,41 @@ export function SegmentedSwitch<T extends string>({
   const itemRadius = shape === 'pill' ? radii.full : radii.sm;
   const segmentHorizontalPadding =
     options.length >= 3 ? spacing.xxs : spacing.xs;
+  const [trackWidth, setTrackWidth] = useState(0);
+  const activeIndex = Math.max(
+    0,
+    options.findIndex((o) => o.value === value),
+  );
+  const indicatorOffset = useSharedValue(0);
+
+  const trackInnerPadding = spacing.xxs;
+  const trackGap = spacing.xxs;
+  const count = Math.max(1, options.length);
+  const segmentWidth =
+    trackWidth > 0
+      ? Math.max(
+          0,
+          (trackWidth - trackInnerPadding * 2 - trackGap * (count - 1)) / count,
+        )
+      : 0;
+
+  useEffect(() => {
+    if (segmentWidth <= 0) return;
+    indicatorOffset.set(
+      withSpring(activeIndex * (segmentWidth + trackGap), BOUNCY_SPRING),
+    );
+  }, [activeIndex, indicatorOffset, segmentWidth, trackGap]);
+
+  const indicatorAnimatedStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: indicatorOffset.get() }],
+  }));
+
+  const handleTrackLayout = (e: LayoutChangeEvent) => {
+    const w = e.nativeEvent.layout.width;
+    if (w > 0 && Math.abs(w - trackWidth) >= 0.5) {
+      setTrackWidth(w);
+    }
+  };
 
   const handleSelect = (nextValue: T) => {
     if (disabled || nextValue === value) {
@@ -66,6 +108,7 @@ export function SegmentedSwitch<T extends string>({
     <View
       accessibilityRole="tablist"
       accessibilityLabel={accessibilityLabel}
+      onLayout={handleTrackLayout}
       style={[
         styles.track,
         {
@@ -76,6 +119,21 @@ export function SegmentedSwitch<T extends string>({
         style,
       ]}
     >
+      {segmentWidth > 0 ? (
+        <Animated.View
+          pointerEvents="none"
+          style={[
+            styles.slidingIndicator,
+            {
+              width: segmentWidth,
+              borderRadius: itemRadius,
+              backgroundColor: tokens.card,
+              borderColor: tokens.hairlineStrong,
+            },
+            indicatorAnimatedStyle,
+          ]}
+        />
+      ) : null}
       {options.map((option) => {
         const isActive = option.value === value;
         return (
@@ -91,9 +149,13 @@ export function SegmentedSwitch<T extends string>({
               {
                 borderRadius: itemRadius,
                 paddingHorizontal: segmentHorizontalPadding,
-                backgroundColor: isActive ? tokens.card : 'transparent',
-                borderColor: isActive ? tokens.hairlineStrong : 'transparent',
-                opacity: disabled ? 0.5 : pressed ? 0.85 : 1,
+                backgroundColor:
+                  isActive && segmentWidth <= 0 ? tokens.card : 'transparent',
+                borderColor:
+                  isActive && segmentWidth <= 0
+                    ? tokens.hairlineStrong
+                    : 'transparent',
+                opacity: disabled ? 0.5 : pressed ? 0.8 : 1,
               },
             ]}
           >
@@ -121,11 +183,20 @@ export function SegmentedSwitch<T extends string>({
 
 const styles = StyleSheet.create({
   track: {
+    position: 'relative',
     flexDirection: 'row',
     alignItems: 'stretch',
     borderWidth: 1,
     padding: spacing.xxs,
     gap: spacing.xxs,
+    ...NO_SHADOW,
+  },
+  slidingIndicator: {
+    position: 'absolute',
+    top: spacing.xxs,
+    bottom: spacing.xxs,
+    left: spacing.xxs,
+    borderWidth: 1,
     ...NO_SHADOW,
   },
   segment: {

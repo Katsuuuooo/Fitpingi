@@ -2,6 +2,14 @@ import * as Haptics from 'expo-haptics';
 import { Check, Clock } from 'lucide-react-native';
 import React, { useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import Animated, {
+  useAnimatedStyle,
+  useSharedValue,
+  withSequence,
+  withSpring,
+} from 'react-native-reanimated';
+
+import { BOUNCY_SPRING } from '@/theme/motion';
 
 import type { LoadMode, SetType } from '@/db/schema';
 import type { SplitEditableField, SplitSide } from '@/domain/workouts/couplingState';
@@ -194,9 +202,28 @@ function SplitSideSubRow({
 
   const sideTag = side === 'left' ? 'L' : 'R';
   const priorCompact = data.prior ? formatPriorCompact(data.prior, loadMode) : '—';
+  const checkPopScale = useSharedValue(1);
+  const checkPopStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: checkPopScale.get() }],
+  }));
 
   const handleToggle = () => {
     const next = !data.isCompleted;
+    if (next) {
+      checkPopScale.set(
+        withSequence(
+          withSpring(1.24, { damping: 9, stiffness: 420, mass: 0.6 }),
+          withSpring(1, BOUNCY_SPRING),
+        ),
+      );
+    } else {
+      checkPopScale.set(
+        withSequence(
+          withSpring(0.86, { damping: 14, stiffness: 400 }),
+          withSpring(1, BOUNCY_SPRING),
+        ),
+      );
+    }
     if (next && otherSideAlreadyDone) {
       void Haptics.notificationAsync(
         Haptics.NotificationFeedbackType.Success,
@@ -414,7 +441,7 @@ function SplitSideSubRow({
       </View>
 
       {/* Fertig column */}
-      <View style={styles.colDone}>
+      <Animated.View style={[styles.colDone, checkPopStyle]}>
         <Pressable
           accessibilityRole="checkbox"
           accessibilityState={{ checked: data.isCompleted }}
@@ -439,7 +466,7 @@ function SplitSideSubRow({
             color={data.isCompleted ? tokens.accent.onAccentText : tokens.inkMuted}
           />
         </Pressable>
-      </View>
+      </Animated.View>
     </View>
   );
 }

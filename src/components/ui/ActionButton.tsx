@@ -10,6 +10,13 @@ import {
   type ViewStyle,
 } from 'react-native';
 
+import Animated, {
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+} from 'react-native-reanimated';
+
+import { BOUNCY_SPRING, PRESS_SCALE } from '@/theme/motion';
 import {
   MIN_TOUCH_TARGET,
   NO_SHADOW,
@@ -46,6 +53,11 @@ export function ActionButton({
 }: ActionButtonProps) {
   const { tokens } = useTheme();
   const isDisabled = disabled || loading;
+  const pressScale = useSharedValue(1);
+
+  const animatedStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: pressScale.get() }],
+  }));
 
   const palette = (() => {
     switch (variant) {
@@ -79,37 +91,47 @@ export function ActionButton({
   })();
 
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={accessibilityLabel ?? label}
-      accessibilityHint={accessibilityHint}
-      accessibilityState={{ disabled: isDisabled, busy: loading }}
-      disabled={isDisabled}
-      onPress={onPress}
-      style={({ pressed }) => [
-        styles.button,
-        {
-          backgroundColor: palette.bg,
-          borderColor: palette.border,
-          opacity: isDisabled ? 0.5 : pressed ? 0.85 : 1,
-        },
-        style,
-      ]}
-    >
-      <View style={styles.content}>
-        {loading ? (
-          <ActivityIndicator size="small" color={palette.fg} />
-        ) : Icon ? (
-          <Icon size={18} strokeWidth={1.75} color={palette.fg} />
-        ) : null}
-        <Text
-          numberOfLines={1}
-          style={[styles.label, { color: palette.fg }]}
-        >
-          {label}
-        </Text>
-      </View>
-    </Pressable>
+    <Animated.View style={animatedStyle}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={accessibilityLabel ?? label}
+        accessibilityHint={accessibilityHint}
+        accessibilityState={{ disabled: isDisabled, busy: loading }}
+        disabled={isDisabled}
+        onPress={onPress}
+        onPressIn={() => {
+          if (!isDisabled) {
+            pressScale.set(withSpring(PRESS_SCALE, BOUNCY_SPRING));
+          }
+        }}
+        onPressOut={() => {
+          pressScale.set(withSpring(1, BOUNCY_SPRING));
+        }}
+        style={({ pressed }) => [
+          styles.button,
+          {
+            backgroundColor: palette.bg,
+            borderColor: palette.border,
+            opacity: isDisabled ? 0.5 : pressed ? 0.9 : 1,
+          },
+          style,
+        ]}
+      >
+        <View style={styles.content}>
+          {loading ? (
+            <ActivityIndicator size="small" color={palette.fg} />
+          ) : Icon ? (
+            <Icon size={18} strokeWidth={1.75} color={palette.fg} />
+          ) : null}
+          <Text
+            numberOfLines={1}
+            style={[styles.label, { color: palette.fg }]}
+          >
+            {label}
+          </Text>
+        </View>
+      </Pressable>
+    </Animated.View>
   );
 }
 

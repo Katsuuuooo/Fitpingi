@@ -7,7 +7,8 @@ import {
 import * as Sharing from 'expo-sharing';
 import { Share2, Sparkles, Trophy } from 'lucide-react-native';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ScrollView, Share, StyleSheet, Text, View } from 'react-native';
+import { Platform, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
+import Animated, { FadeInDown } from 'react-native-reanimated';
 import ViewShot, { type ViewShotRef } from 'react-native-view-shot';
 
 import {
@@ -60,29 +61,45 @@ export default function WorkoutSummaryScreen() {
   const [shareError, setShareError] = useState<string | null>(null);
 
   useEffect(() => {
+    const autoBadge = summary?.autoFinished ? (
+      <View
+        style={[
+          styles.autoBadge,
+          {
+            backgroundColor: tokens.semantic.warning.subtleBg,
+            borderColor: tokens.semantic.warning.border,
+          },
+        ]}
+      >
+        <Text
+          style={[
+            styles.autoBadgeText,
+            { color: tokens.semantic.warning.fg },
+          ]}
+        >
+          Auto-Ende
+        </Text>
+      </View>
+    ) : null;
+
+    if (Platform.OS === 'ios') {
+      navigation.setOptions({
+        headerRight: undefined,
+        unstable_headerRightItems: autoBadge
+          ? () => [
+              {
+                type: 'custom' as const,
+                element: autoBadge,
+                hidesSharedBackground: true,
+              },
+            ]
+          : undefined,
+      } as never);
+      return;
+    }
+
     navigation.setOptions({
-      headerRight: summary?.autoFinished
-        ? () => (
-            <View
-              style={[
-                styles.autoBadge,
-                {
-                  backgroundColor: tokens.semantic.warning.subtleBg,
-                  borderColor: tokens.semantic.warning.border,
-                },
-              ]}
-            >
-              <Text
-                style={[
-                  styles.autoBadgeText,
-                  { color: tokens.semantic.warning.fg },
-                ]}
-              >
-                Auto-Ende
-              </Text>
-            </View>
-          )
-        : undefined,
+      headerRight: autoBadge ? () => autoBadge : undefined,
     });
   }, [navigation, summary?.autoFinished, tokens.semantic.warning]);
 
@@ -153,15 +170,19 @@ export default function WorkoutSummaryScreen() {
       contentContainerStyle={styles.content}
     >
       {summary.totalPrCount > 0 ? (
-        <StatusBanner
-          variant="accent"
-          icon={Trophy}
-          label={
-            summary.totalPrCount === 1
-              ? '1 neue persönliche Bestleistung'
-              : `${summary.totalPrCount} neue persönliche Bestleistungen`
-          }
-        />
+        <Animated.View
+          entering={FadeInDown.springify().damping(13).stiffness(240).mass(0.75)}
+        >
+          <StatusBanner
+            variant="accent"
+            icon={Trophy}
+            label={
+              summary.totalPrCount === 1
+                ? '1 neue persönliche Bestleistung'
+                : `${summary.totalPrCount} neue persönliche Bestleistungen`
+            }
+          />
+        </Animated.View>
       ) : null}
 
       {shareError ? (
@@ -172,15 +193,19 @@ export default function WorkoutSummaryScreen() {
         />
       ) : null}
 
-      <ViewShot
-        ref={shareCardRef}
-        options={{ format: 'png', quality: 1, result: 'tmpfile' }}
+      <Animated.View
+        entering={FadeInDown.delay(70).springify().damping(15).stiffness(220).mass(0.78)}
       >
-        <WorkoutShareCard
-          summary={summary}
-          forceShowAllExercises={isSharing}
-        />
-      </ViewShot>
+        <ViewShot
+          ref={shareCardRef}
+          options={{ format: 'png', quality: 1, result: 'tmpfile' }}
+        >
+          <WorkoutShareCard
+            summary={summary}
+            forceShowAllExercises={isSharing}
+          />
+        </ViewShot>
+      </Animated.View>
 
       <ActionButton
         variant="secondary"

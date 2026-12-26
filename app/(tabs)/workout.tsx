@@ -14,6 +14,7 @@ import {
   Text,
   View,
 } from 'react-native';
+import Animated, { FadeInDown } from 'react-native-reanimated';
 
 import {
   ActionButton,
@@ -253,12 +254,20 @@ export default function WorkoutTabScreen() {
             </HairlineCard>
           ) : (
             <View style={styles.listGap}>
-              {templates.map((tpl) => {
+              {templates.map((tpl, idx) => {
                 const hasMuscles =
                   tpl.primaryMuscles.length > 0 ||
                   tpl.secondaryMuscles.length > 0;
                 return (
-                  <HairlineCard key={tpl.id} padding="compact">
+                  <Animated.View
+                    key={tpl.id}
+                    entering={FadeInDown.delay(Math.min(idx * 45, 220))
+                      .springify()
+                      .damping(15)
+                      .stiffness(240)
+                      .mass(0.75)}
+                  >
+                  <HairlineCard padding="compact">
                     <View style={styles.tplCard}>
                       <Pressable
                         accessibilityRole="button"
@@ -324,6 +333,7 @@ export default function WorkoutTabScreen() {
                       </Pressable>
                     </View>
                   </HairlineCard>
+                  </Animated.View>
                 );
               })}
             </View>
