@@ -1,23 +1,26 @@
-import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import {
+  useFocusEffect,
+  useLocalSearchParams,
+  useNavigation,
+  useRouter,
+} from 'expo-router';
 import * as Sharing from 'expo-sharing';
-import { Calendar, Clock, Share2, Sparkles, Trophy } from 'lucide-react-native';
-import React, { useCallback, useRef, useState } from 'react';
+import { Share2, Sparkles, Trophy } from 'lucide-react-native';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ScrollView, Share, StyleSheet, Text, View } from 'react-native';
 import ViewShot, { type ViewShotRef } from 'react-native-view-shot';
 
 import {
   ActionButton,
-  PrBadge,
   StatusBanner,
   WorkoutShareCard,
 } from '@/components/ui';
-import { formatRestDuration } from '@/domain/workouts/prAndVolume';
 import { useAuth } from '@/features/auth/AuthProvider';
 import {
   getSessionSummary,
   type SessionSummaryDetail,
 } from '@/features/workouts/workoutRepo';
-import { SCREEN_MARGIN, spacing } from '@/theme/tokens';
+import { radii, SCREEN_MARGIN, spacing } from '@/theme/tokens';
 import { useTheme } from '@/theme/ThemeProvider';
 import { typography } from '@/theme/typography';
 
@@ -48,12 +51,40 @@ export default function WorkoutSummaryScreen() {
   const { tokens } = useTheme();
   const { userId } = useAuth();
   const router = useRouter();
+  const navigation = useNavigation();
   const { sessionId } = useLocalSearchParams<{ sessionId: string }>();
 
   const shareCardRef = useRef<ViewShotRef | null>(null);
   const [summary, setSummary] = useState<SessionSummaryDetail | null>(null);
   const [isSharing, setIsSharing] = useState(false);
   const [shareError, setShareError] = useState<string | null>(null);
+
+  useEffect(() => {
+    navigation.setOptions({
+      headerRight: summary?.autoFinished
+        ? () => (
+            <View
+              style={[
+                styles.autoBadge,
+                {
+                  backgroundColor: tokens.semantic.warning.subtleBg,
+                  borderColor: tokens.semantic.warning.border,
+                },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.autoBadgeText,
+                  { color: tokens.semantic.warning.fg },
+                ]}
+              >
+                Auto-Ende
+              </Text>
+            </View>
+          )
+        : undefined,
+    });
+  }, [navigation, summary?.autoFinished, tokens.semantic.warning]);
 
   useFocusEffect(
     useCallback(() => {
@@ -85,6 +116,8 @@ export default function WorkoutSummaryScreen() {
     try {
       const canShareFile = await Sharing.isAvailableAsync();
       if (canShareFile && shareCardRef.current) {
+        // Wait one frame so the share card expands all exercises before PNG capture.
+        await new Promise((resolve) => setTimeout(resolve, 60));
         const uri = await shareCardRef.current.capture();
         await Sharing.shareAsync(uri, {
           mimeType: 'image/png',
@@ -119,22 +152,6 @@ export default function WorkoutSummaryScreen() {
       style={{ backgroundColor: tokens.canvas }}
       contentContainerStyle={styles.content}
     >
-      <View style={styles.header}>
-        <Text style={[styles.title, { color: tokens.inkBlack }]}>
-          {summary.title}
-        </Text>
-        <View style={styles.metaRow}>
-          <Calendar size={14} strokeWidth={1.75} color={tokens.inkMuted} />
-          <Text style={[styles.monoMeta, { color: tokens.inkMuted }]}>
-            {summary.logicalDate}
-          </Text>
-          <Clock size={14} strokeWidth={1.75} color={tokens.inkMuted} />
-          <Text style={[styles.monoMeta, { color: tokens.inkMuted }]}>
-            {formatRestDuration(summary.durationSec)}
-          </Text>
-        </View>
-      </View>
-
       {summary.totalPrCount > 0 ? (
         <StatusBanner
           variant="accent"
@@ -159,7 +176,10 @@ export default function WorkoutSummaryScreen() {
         ref={shareCardRef}
         options={{ format: 'png', quality: 1, result: 'tmpfile' }}
       >
-        <WorkoutShareCard summary={summary} />
+        <WorkoutShareCard
+          summary={summary}
+          forceShowAllExercises={isSharing}
+        />
       </ViewShot>
 
       <ActionButton
@@ -182,44 +202,6 @@ export default function WorkoutSummaryScreen() {
           })
         }
       />
-
-      <View
-        style={[styles.exerciseList, { borderTopColor: tokens.hairline }]}
-      >
-        {summary.exercises.map((ex) => (
-          <View
-            key={ex.id}
-            style={[
-              styles.exerciseRow,
-              { borderBottomColor: tokens.hairline },
-            ]}
-          >
-            <View style={styles.exTop}>
-              <Text style={[styles.exName, { color: tokens.ink }]}>
-                {ex.name}
-              </Text>
-              <Text style={[styles.monoData, { color: tokens.inkSecondary }]}>
-                {ex.completedBlocks}/{ex.totalBlocks} Sätze
-              </Text>
-            </View>
-            <View style={styles.exBottom}>
-              <Text style={[styles.monoMeta, { color: tokens.inkMuted }]}>
-                {ex.sideMode === 'unilateral_split' ? 'Links & Rechts' : 'Beidseitig'}
-                {ex.volumeKg !== null
-                  ? ` · ${String(ex.volumeKg).replace('.', ',')} kg`
-                  : ''}
-              </Text>
-              {ex.prs.length > 0 ? (
-                <View style={styles.prRow}>
-                  {ex.prs.slice(0, 3).map((pr, idx) => (
-                    <PrBadge key={`${pr.metric}-${idx}`} pr={pr} />
-                  ))}
-                </View>
-              ) : null}
-            </View>
-          </View>
-        ))}
-      </View>
 
       <ActionButton
         variant="primary"
@@ -287,5 +269,14 @@ const styles = StyleSheet.create({
   },
   bodySm: {
     ...typography.bodySm,
+  },
+  autoBadge: {
+    paddingHorizontal: spacing.xs,
+    paddingVertical: 3,
+    borderRadius: radii.xs,
+    borderWidth: 1,
+  },
+  autoBadgeText: {
+    ...typography.badge,
   },
 });

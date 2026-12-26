@@ -708,3 +708,33 @@ export function setExerciseNotesMap(
   );
 }
 
+export function getAutoFinishedSessionIds(): string[] {
+  const parsed = readJsonOrFallback<unknown>(
+    MMKV_KEYS.userState.autoFinishedSessionIdsJson,
+    [],
+  );
+  if (!Array.isArray(parsed)) {
+    return [];
+  }
+  return parsed.filter((id): id is string => typeof id === 'string');
+}
+
+export function markSessionAutoFinished(sessionId: string): void {
+  if (!sessionId) return;
+  const existing = getAutoFinishedSessionIds();
+  if (!existing.includes(sessionId)) {
+    const next = [...existing.slice(-199), sessionId];
+    userStateStorage.set(
+      MMKV_KEYS.userState.autoFinishedSessionIdsJson,
+      JSON.stringify(next),
+    );
+  }
+}
+
+export function isSessionAutoFinished(
+  sessionId: string | null | undefined,
+): boolean {
+  if (!sessionId) return false;
+  return getAutoFinishedSessionIds().includes(sessionId);
+}
+

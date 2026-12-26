@@ -452,7 +452,6 @@ export default function NutritionScreen() {
         contentContainerStyle={styles.content}
       >
         <View style={styles.header}>
-          <Text style={[styles.title, { color: tokens.inkBlack }]}>Ernährung</Text>
           <View style={styles.dateNavRow}>
             <Pressable
               accessibilityRole="button"
@@ -528,7 +527,7 @@ export default function NutritionScreen() {
               <View>
                 <Text style={[styles.monoHero, { color: tokens.inkBlack }]}>
                   {hasTargets && summary.remainingKcal !== null
-                    ? `${summary.remainingKcal}`
+                    ? `${Math.abs(summary.remainingKcal)}`
                     : `${summary.kcal}`}
                 </Text>
                 <Text style={[styles.monoCaption, { color: tokens.inkMuted }]}>

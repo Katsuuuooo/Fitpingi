@@ -439,7 +439,6 @@ export default function SocialScreen() {
     >
       <View style={styles.headerRow}>
         <View style={styles.headerCopy}>
-          <Text style={[styles.title, { color: tokens.inkBlack }]}>Freunde</Text>
           <Text style={[styles.monoCaption, { color: tokens.inkSecondary }]}>
             {ownProfile ? `@${ownProfile.handle}` : 'Privater Freundeskreis'} ·{' '}
             {logicalToday}

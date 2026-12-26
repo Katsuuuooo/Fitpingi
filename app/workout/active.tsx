@@ -1,5 +1,10 @@
 import * as Haptics from 'expo-haptics';
-import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import {
+  useFocusEffect,
+  useLocalSearchParams,
+  useNavigation,
+  useRouter,
+} from 'expo-router';
 import {
   ArrowDown,
   ArrowUp,
@@ -21,7 +26,7 @@ import {
   Trophy,
   Zap,
 } from 'lucide-react-native';
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   Keyboard,
@@ -30,11 +35,21 @@ import {
   StyleSheet,
   Text,
   View,
+  type LayoutChangeEvent,
 } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { KeyboardStickyView } from 'react-native-keyboard-controller';
-import Animated, { FadeInDown, FadeOutUp } from 'react-native-reanimated';
+import Animated, {
+  FadeInDown,
+  FadeOutUp,
+  runOnJS,
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+  type SharedValue,
+} from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import Svg, { Rect } from 'react-native-svg';
 
 import {
   ActionButton,
@@ -68,11 +83,20 @@ import {
 } from '@/domain/workouts/couplingState';
 import type { ExerciseNoteScope } from '@/domain/workouts/exerciseNotes';
 import { formatCollapsedExerciseSummary } from '@/domain/workouts/exerciseSummary';
-import { findNextOpenSet } from '@/domain/workouts/nextSet';
 import {
-  moveItemByIndex,
-  resolveDropIndex,
-} from '@/domain/workouts/reorderList';
+  beginDragCollapse,
+  computeItemShifts,
+  computePlaceholderTop,
+  endDragRestore,
+  reorderArray,
+  resolveInsertionIndex,
+  type DragAccordionState,
+} from '@/domain/dnd/dragReorder';
+import {
+  formatIdleCountdown,
+  resolveIdleAutoFinishState,
+} from '@/domain/workouts/idleAutoFinish';
+import { findNextOpenSet } from '@/domain/workouts/nextSet';
 import {
   resolveCurrentExerciseId,
   resolveOpenExerciseId,
@@ -105,6 +129,7 @@ import {
   addSetToSessionExercise,
   beginActiveSession,
   clearExerciseNote,
+  completeSession,
   copyPriorToSet,
   discardSession,
   getActiveSession,
@@ -168,55 +193,142 @@ interface FocusedFieldCtx {
   prior: PriorSetMatch | null;
 }
 
-function ExerciseDragHandle({
-  exIdx,
+const DRAG_SPRING_CONFIG = {
+  damping: 24,
+  stiffness: 300,
+  mass: 0.7,
+};
+const EXERCISE_COLLAPSED_FALLBACK_HEIGHT = 76;
+
+function DraggableExerciseSlot({
   exerciseId,
-  exerciseName,
-  isDragging,
-  activeColor,
-  idleColor,
-  onStart,
-  onUpdate,
-  onEnd,
-  onFinalize,
+  index,
+  isDragged,
+  shiftY,
+  dragYSV,
+  onMeasure,
+  children,
 }: {
-  exIdx: number;
   exerciseId: string;
-  exerciseName: string;
-  isDragging: boolean;
-  activeColor: string;
-  idleColor: string;
-  onStart: (exerciseId: string, absoluteY: number) => void;
-  onUpdate: (absoluteY: number) => void;
-  onEnd: (exIdx: number, absoluteY: number) => void;
-  onFinalize: () => void;
+  index: number;
+  isDragged: boolean;
+  shiftY: number;
+  dragYSV: SharedValue<number>;
+  onMeasure: (exerciseId: string, index: number, height: number, y: number) => void;
+  children: React.ReactNode;
 }) {
-  const gesture = React.useMemo(
-    () =>
-      Gesture.Pan()
-        .runOnJS(true)
-        .minDistance(0)
-        .activeOffsetY([-2, 2])
-        .shouldCancelWhenOutside(false)
-        .onStart((event) => onStart(exerciseId, event.absoluteY))
-        .onUpdate((event) => onUpdate(event.absoluteY))
-        .onEnd((event) => onEnd(exIdx, event.absoluteY))
-        .onFinalize(onFinalize),
-    [exIdx, exerciseId, onEnd, onFinalize, onStart, onUpdate],
+  const shiftSV = useSharedValue(0);
+
+  useEffect(() => {
+    shiftSV.set(withSpring(shiftY, DRAG_SPRING_CONFIG));
+  }, [shiftSV, shiftY]);
+
+  const animStyle = useAnimatedStyle(() => {
+    if (isDragged) {
+      return {
+        transform: [{ translateY: dragYSV.get() }, { scale: 1.02 }],
+        zIndex: 60,
+        opacity: 0.96,
+      };
+    }
+    return {
+      transform: [{ translateY: shiftSV.get() }, { scale: 1 }],
+      zIndex: 1,
+      opacity: 1,
+    };
+  }, [isDragged]);
+
+  const handleLayout = useCallback(
+    (e: LayoutChangeEvent) => {
+      onMeasure(
+        exerciseId,
+        index,
+        e.nativeEvent.layout.height,
+        e.nativeEvent.layout.y,
+      );
+    },
+    [exerciseId, index, onMeasure],
   );
 
   return (
-    <GestureDetector gesture={gesture}>
+    <Animated.View onLayout={handleLayout} style={animStyle}>
+      {children}
+    </Animated.View>
+  );
+}
+
+function FreshExerciseDragGrip({
+  index,
+  exerciseId,
+  exerciseName,
+  isDragged,
+  activeColor,
+  idleColor,
+  dragYSV,
+  onLockScroll,
+  onDragStart,
+  onDragMove,
+  onDragEnd,
+  onDragFinalize,
+}: {
+  index: number;
+  exerciseId: string;
+  exerciseName: string;
+  isDragged: boolean;
+  activeColor: string;
+  idleColor: string;
+  dragYSV: SharedValue<number>;
+  onLockScroll: (locked: boolean) => void;
+  onDragStart: (exerciseId: string, index: number) => void;
+  onDragMove: (index: number, translationY: number) => void;
+  onDragEnd: (index: number, translationY: number) => void;
+  onDragFinalize: () => void;
+}) {
+  const panGesture = useMemo(
+    () =>
+      Gesture.Pan()
+        .activeOffsetY([-3, 3])
+        .failOffsetX([-32, 32])
+        .shouldCancelWhenOutside(false)
+        .onStart(() => {
+          'worklet';
+          dragYSV.set(0);
+          runOnJS(onDragStart)(exerciseId, index);
+        })
+        .onUpdate((event) => {
+          'worklet';
+          dragYSV.set(event.translationY);
+          runOnJS(onDragMove)(index, event.translationY);
+        })
+        .onEnd((event) => {
+          'worklet';
+          const finalY = event.translationY;
+          runOnJS(onDragEnd)(index, finalY);
+        })
+        .onFinalize(() => {
+          'worklet';
+          dragYSV.set(0);
+          runOnJS(onDragFinalize)();
+        }),
+    [dragYSV, exerciseId, index, onDragEnd, onDragFinalize, onDragMove, onDragStart],
+  );
+
+  return (
+    <GestureDetector gesture={panGesture}>
       <View
         accessible
         accessibilityRole="button"
-        accessibilityLabel={`${exerciseName} ziehen zum Umsortieren`}
-        style={styles.iconBtn}
+        accessibilityLabel={`${exerciseName} ziehen zum Verschieben`}
+        hitSlop={8}
+        onTouchStart={() => onLockScroll(true)}
+        onTouchEnd={() => onLockScroll(false)}
+        onTouchCancel={() => onLockScroll(false)}
+        style={styles.dragGripBtn}
       >
         <GripVertical
-          size={18}
+          size={19}
           strokeWidth={1.75}
-          color={isDragging ? activeColor : idleColor}
+          color={isDragged ? activeColor : idleColor}
         />
       </View>
     </GestureDetector>
@@ -227,6 +339,7 @@ export default function ActiveWorkoutScreen() {
   const { tokens } = useTheme();
   const { userId } = useAuth();
   const router = useRouter();
+  const navigation = useNavigation();
   const { focusExerciseId, focusSeq } = useLocalSearchParams<{
     focusExerciseId?: string;
     focusSetId?: string;
@@ -241,11 +354,34 @@ export default function ActiveWorkoutScreen() {
   const [detailExercise, setDetailExercise] =
     useState<ExerciseDetailSheetData | null>(null);
   const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
-  const exerciseYRef = useRef<Record<string, number>>({});
-  const exerciseHeightRef = useRef<Record<string, number>>({});
-  const [draggingExId, setDraggingExId] = useState<string | null>(null);
-  const [dragOffsetY, setDragOffsetY] = useState(0);
-  const dragStartAbsYRef = useRef(0);
+  const [screenSize, setScreenSize] = useState<{ w: number; h: number }>({
+    w: 0,
+    h: 0,
+  });
+  const autoFinishingIdRef = useRef<string | null>(null);
+
+  // Fresh drag-and-drop state (Focus 2 + Item 13)
+  const slotYRef = useRef<Record<string, number>>({});
+  const slotHeightRef = useRef<Record<string, number>>({});
+  const dragYSV = useSharedValue(0);
+  const placeholderTopSV = useSharedValue(0);
+  const [scrollLocked, setScrollLocked] = useState(false);
+  const dragAccordionRef = useRef<DragAccordionState>({
+    draggingId: null,
+    restoreExpandedId: null,
+  });
+  const lastDragTargetRef = useRef<number | null>(null);
+  const [dragVisual, setDragVisual] = useState<{
+    fromIndex: number | null;
+    targetIndex: number | null;
+    shifts: number[];
+    placeholderHeight: number;
+  }>({
+    fromIndex: null,
+    targetIndex: null,
+    shifts: [],
+    placeholderHeight: EXERCISE_COLLAPSED_FALLBACK_HEIGHT,
+  });
   const sessionRef = useRef<ActiveSessionDetail | null>(null);
   const reloadRef = useRef<() => Promise<void>>(async () => undefined);
   const [accordionOverride, setAccordionOverride] =
@@ -443,16 +579,83 @@ export default function ActiveWorkoutScreen() {
   const isPendingStart =
     session !== null && isSessionPendingStart(session.id);
 
-  // Live session elapsed clock + rest-timer visibility clock.
+  const hasRestTimer =
+    session !== null &&
+    session.timerEndsAtMs !== null &&
+    session.timerEndsAtMs > clockMs;
+
+  const idleState =
+    session && !isPendingStart
+      ? resolveIdleAutoFinishState(session.startedAt, session.exercises, clockMs)
+      : null;
+
+  const showIdleWarning = Boolean(
+    idleState?.isWarningActive && !hasRestTimer && !isPendingStart,
+  );
+
+  // Live session elapsed clock + smooth 250ms tick during active idle countdown.
   useEffect(() => {
     if (!session || isPendingStart) return;
+    const intervalMs = showIdleWarning ? 250 : 1000;
     const timer = setInterval(() => {
       const now = Date.now();
       setClockMs(now);
       setElapsedSec(Math.max(0, Math.floor((now - session.startedAt) / 1000)));
-    }, 1000);
+    }, intervalMs);
     return () => clearInterval(timer);
-  }, [isPendingStart, session]);
+  }, [isPendingStart, session, showIdleWarning]);
+
+  // Auto-finish directly from active workout screen when idle timer expires.
+  useEffect(() => {
+    if (!session || !userId || isPendingStart || !idleState) return;
+    if (idleState.shouldAutoFinish && autoFinishingIdRef.current !== session.id) {
+      autoFinishingIdRef.current = session.id;
+      void cancelRestTimerNotification();
+      void completeSession(userId, session.id, {
+        saveChangesToTemplate: false,
+        completedAtOverrideMs: idleState.finishCompletedAtMs,
+        autoFinished: true,
+      }).then(() => {
+        router.replace(`/workout/summary/${session.id}`);
+      });
+    }
+  }, [idleState, isPendingStart, router, session, userId]);
+
+  // Display Auto-Ende countdown in the screen header right next to "Zurück" & "Aktives Training" (item 9 & 10).
+  useEffect(() => {
+    navigation.setOptions({
+      headerRight:
+        showIdleWarning && idleState
+          ? () => (
+              <View
+                style={[
+                  styles.headerTimerPill,
+                  {
+                    backgroundColor: tokens.accent.accentSubtleBg,
+                    borderColor: tokens.accent.accentBorder,
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.headerTimerText,
+                    { color: tokens.accent.accentText },
+                  ]}
+                >
+                  Auto-Ende {formatIdleCountdown(idleState.remainingMs)}
+                </Text>
+              </View>
+            )
+          : undefined,
+    });
+  }, [
+    idleState,
+    navigation,
+    showIdleWarning,
+    tokens.accent.accentBorder,
+    tokens.accent.accentSubtleBg,
+    tokens.accent.accentText,
+  ]);
 
   useEffect(() => {
     const showSub = Keyboard.addListener('keyboardDidShow', () =>
@@ -535,7 +738,7 @@ export default function ActiveWorkoutScreen() {
     });
     if (next) {
       setAccordionOverride({ anchor: currentExerciseId, openId: next.exerciseId });
-      const y = exerciseYRef.current[next.exerciseId];
+      const y = slotYRef.current[next.exerciseId];
       if (y !== undefined) {
         scrollRef.current?.scrollTo({ y: Math.max(0, y - spacing.sm), animated: true });
       }
@@ -670,7 +873,7 @@ export default function ActiveWorkoutScreen() {
       anchor: currentExerciseId,
       openId: focusExerciseId,
     });
-    const targetY = exerciseYRef.current[focusExerciseId];
+    const targetY = slotYRef.current[focusExerciseId];
     if (typeof targetY === 'number') {
       scrollRef.current?.scrollTo({
         y: Math.max(0, targetY - 12),
@@ -678,23 +881,6 @@ export default function ActiveWorkoutScreen() {
       });
     }
   }, [currentExerciseId, focusExerciseId, focusSeq, session]);
-  const handleDragStart = useCallback((exerciseId: string, absoluteY: number) => {
-    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(
-      () => undefined,
-    );
-    dragStartAbsYRef.current = absoluteY;
-    setDraggingExId(exerciseId);
-    setDragOffsetY(0);
-  }, []);
-
-  const handleDragUpdate = useCallback((absoluteY: number) => {
-    setDragOffsetY(absoluteY - dragStartAbsYRef.current);
-  }, []);
-
-  const handleDragFinalize = useCallback(() => {
-    setDraggingExId(null);
-    setDragOffsetY(0);
-  }, []);
 
   useEffect(() => {
     sessionRef.current = session;
@@ -704,27 +890,130 @@ export default function ActiveWorkoutScreen() {
     reloadRef.current = reload;
   }, [reload]);
 
-  const handleDragEnd = useCallback(
-    (exIdx: number, absoluteY: number) => {
+  const handleMeasureSlot = useCallback(
+    (exerciseId: string, _index: number, height: number, y: number) => {
+      if (height > 0) {
+        slotHeightRef.current[exerciseId] = height;
+      }
+      slotYRef.current[exerciseId] = y;
+    },
+    [],
+  );
+
+  const getDragHeights = useCallback((exercises: readonly ActiveExerciseDetail[]) => {
+    return exercises.map(
+      () => EXERCISE_COLLAPSED_FALLBACK_HEIGHT,
+    );
+  }, []);
+
+  const handleFreshDragStart = useCallback(
+    (exerciseId: string, index: number) => {
       const currentSession = sessionRef.current;
-      if (!currentSession || !userId) {
-        handleDragFinalize();
+      if (!currentSession) return;
+      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(
+        () => undefined,
+      );
+      dragAccordionRef.current = beginDragCollapse(exerciseId, openExerciseId);
+      setScrollLocked(true);
+      lastDragTargetRef.current = index;
+      const heights = getDragHeights(currentSession.exercises);
+      const top = computePlaceholderTop(index, index, heights, spacing.md);
+      placeholderTopSV.set(top);
+      setDragVisual({
+        fromIndex: index,
+        targetIndex: index,
+        shifts: new Array<number>(currentSession.exercises.length).fill(0),
+        placeholderHeight: heights[index] ?? EXERCISE_COLLAPSED_FALLBACK_HEIGHT,
+      });
+    },
+    [getDragHeights, openExerciseId, placeholderTopSV],
+  );
+
+  const handleFreshDragMove = useCallback(
+    (fromIndex: number, translationY: number) => {
+      const currentSession = sessionRef.current;
+      if (!currentSession) return;
+      const heights = getDragHeights(currentSession.exercises);
+      const nextTarget = resolveInsertionIndex(
+        fromIndex,
+        translationY,
+        heights,
+        spacing.md,
+      );
+      if (nextTarget === lastDragTargetRef.current) {
         return;
       }
-      const deltaY = absoluteY - dragStartAbsYRef.current;
-      const heights = currentSession.exercises.map(
-        (item) => exerciseHeightRef.current[item.id] ?? 84,
+      lastDragTargetRef.current = nextTarget;
+      void Haptics.selectionAsync().catch(() => undefined);
+      const nextShifts = computeItemShifts(
+        fromIndex,
+        nextTarget,
+        heights,
+        spacing.md,
       );
-      const toIdx = resolveDropIndex(exIdx, deltaY, heights);
-      handleDragFinalize();
-      if (toIdx !== exIdx) {
-        const reordered = moveItemByIndex(currentSession.exercises, exIdx, toIdx);
+      const nextPlaceholderTop = computePlaceholderTop(
+        fromIndex,
+        nextTarget,
+        heights,
+        spacing.md,
+      );
+      placeholderTopSV.set(withSpring(nextPlaceholderTop, DRAG_SPRING_CONFIG));
+      setDragVisual({
+        fromIndex,
+        targetIndex: nextTarget,
+        shifts: nextShifts,
+        placeholderHeight: heights[fromIndex] ?? EXERCISE_COLLAPSED_FALLBACK_HEIGHT,
+      });
+    },
+    [getDragHeights, placeholderTopSV],
+  );
+
+  const finishFreshDragVisuals = useCallback(() => {
+    lastDragTargetRef.current = null;
+    setScrollLocked(false);
+    const { nextExpandedId, nextState } = endDragRestore(
+      dragAccordionRef.current,
+    );
+    dragAccordionRef.current = nextState;
+    setDragVisual({
+      fromIndex: null,
+      targetIndex: null,
+      shifts: [],
+      placeholderHeight: EXERCISE_COLLAPSED_FALLBACK_HEIGHT,
+    });
+    if (nextExpandedId !== null) {
+      setAccordionOverride({
+        anchor: currentExerciseId,
+        openId: nextExpandedId,
+      });
+    }
+  }, [currentExerciseId]);
+
+  const handleFreshDragEnd = useCallback(
+    (fromIndex: number, translationY: number) => {
+      const currentSession = sessionRef.current;
+      if (!currentSession || !userId) {
+        finishFreshDragVisuals();
+        return;
+      }
+      const heights = getDragHeights(currentSession.exercises);
+      const toIndex = resolveInsertionIndex(
+        fromIndex,
+        translationY,
+        heights,
+        spacing.md,
+      );
+      finishFreshDragVisuals();
+      if (toIndex !== fromIndex) {
+        const reordered = reorderArray(
+          currentSession.exercises,
+          fromIndex,
+          toIndex,
+        );
         void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(
           () => undefined,
         );
-        setSession((prev) =>
-          prev ? { ...prev, exercises: reordered } : prev,
-        );
+        setSession((prev) => (prev ? { ...prev, exercises: reordered } : prev));
         void reorderSessionExercises(
           userId,
           currentSession.id,
@@ -732,7 +1021,7 @@ export default function ActiveWorkoutScreen() {
         ).then(() => reloadRef.current());
       }
     },
-    [handleDragFinalize, userId],
+    [finishFreshDragVisuals, getDragHeights, userId],
   );
 
   const toggleExerciseCollapsed = useCallback(
@@ -1002,6 +1291,13 @@ export default function ActiveWorkoutScreen() {
     );
   };
 
+  const placeholderAnimatedStyle = useAnimatedStyle(
+    () => ({
+      transform: [{ translateY: placeholderTopSV.get() }],
+    }),
+    [],
+  );
+
   if (!session) {
     return (
       <View style={[styles.centered, { backgroundColor: tokens.canvas }]}>
@@ -1022,8 +1318,47 @@ export default function ActiveWorkoutScreen() {
       ? session.exercises.find((e) => e.id === sheetExerciseId) ?? null
       : null;
 
+  const isDragMode = dragVisual.fromIndex !== null;
+
+  const screenBorderStroke = 3;
+  const screenInnerW = Math.max(0, screenSize.w - screenBorderStroke);
+  const screenInnerH = Math.max(0, screenSize.h - screenBorderStroke);
+  const screenPerimeter =
+    screenInnerW > 0 && screenInnerH > 0 ? 2 * (screenInnerW + screenInnerH) : 0;
+  const screenDashOffset =
+    screenPerimeter *
+    (1 - Math.max(0, Math.min(1, idleState?.remainingFraction ?? 0)));
+
   return (
-    <View style={[styles.screen, { backgroundColor: tokens.canvas }]}>
+    <View
+      onLayout={(e) => {
+        const { width, height } = e.nativeEvent.layout;
+        setScreenSize((prev) =>
+          Math.abs(prev.w - width) < 1 && Math.abs(prev.h - height) < 1
+            ? prev
+            : { w: width, h: height },
+        );
+      }}
+      style={[styles.screen, { backgroundColor: tokens.canvas }]}
+    >
+      {showIdleWarning && screenSize.w > 0 && screenSize.h > 0 ? (
+        <View pointerEvents="none" style={styles.fullscreenBorderOverlay}>
+          <Svg width={screenSize.w} height={screenSize.h}>
+            <Rect
+              x={screenBorderStroke / 2}
+              y={screenBorderStroke / 2}
+              width={screenInnerW}
+              height={screenInnerH}
+              fill="none"
+              stroke={tokens.accent.accentFill}
+              strokeWidth={screenBorderStroke}
+              strokeOpacity={0.9}
+              strokeDasharray={`${screenPerimeter}`}
+              strokeDashoffset={screenDashOffset}
+            />
+          </Svg>
+        </View>
+      ) : null}
       {/* Sticky top session header */}
       <View
         style={[
@@ -1215,15 +1550,31 @@ export default function ActiveWorkoutScreen() {
 
       <ScrollView
         ref={scrollRef}
-        scrollEnabled={draggingExId === null}
+        scrollEnabled={!scrollLocked && !isDragMode}
         contentContainerStyle={[
           styles.content,
           { paddingBottom: Math.max(insets.bottom, spacing.md) + 120 },
         ]}
         keyboardShouldPersistTaps="handled"
       >
+        <View style={styles.exerciseListContainer}>
+        {isDragMode ? (
+          <Animated.View
+            pointerEvents="none"
+            style={[
+              styles.dragPlaceholder,
+              {
+                height: dragVisual.placeholderHeight,
+                borderColor: tokens.accent.accentBorder,
+                backgroundColor: tokens.accent.accentSubtleBg,
+              },
+              placeholderAnimatedStyle,
+            ]}
+          />
+        ) : null}
         {session.exercises.map((ex, exIdx) => {
-          const isCollapsed = ex.id !== openExerciseId;
+          // Collapse all cards cleanly while dragging so the list is compact and exact (item 13).
+          const isCollapsed = isDragMode || ex.id !== openExerciseId;
           const collapsedSummary = formatCollapsedExerciseSummary({
             sets: ex.sets,
             sideMode: ex.sideMode,
@@ -1246,24 +1597,17 @@ export default function ActiveWorkoutScreen() {
                 : 'Nur dieses Training'
             : null;
 
-          const isDragging = draggingExId === ex.id;
+          const isDragging = dragVisual.fromIndex === exIdx;
 
           return (
-            <View
+            <DraggableExerciseSlot
               key={ex.id}
-              onLayout={(e) => {
-                exerciseYRef.current[ex.id] = e.nativeEvent.layout.y;
-                exerciseHeightRef.current[ex.id] = e.nativeEvent.layout.height;
-              }}
-              style={
-                isDragging
-                  ? {
-                      zIndex: 50,
-                      transform: [{ translateY: dragOffsetY }],
-                      opacity: 0.94,
-                    }
-                  : undefined
-              }
+              exerciseId={ex.id}
+              index={exIdx}
+              isDragged={isDragging}
+              shiftY={dragVisual.shifts[exIdx] ?? 0}
+              dragYSV={dragYSV}
+              onMeasure={handleMeasureSlot}
             >
             <HairlineCard padding="compact">
               <View style={styles.exCard}>
@@ -1397,17 +1741,19 @@ export default function ActiveWorkoutScreen() {
                     </Pressable>
 
                     {session.exercises.length > 1 ? (
-                      <ExerciseDragHandle
-                        exIdx={exIdx}
+                      <FreshExerciseDragGrip
+                        index={exIdx}
                         exerciseId={ex.id}
                         exerciseName={ex.exerciseNameSnapshot}
-                        isDragging={isDragging}
+                        isDragged={isDragging}
                         activeColor={tokens.accent.accentText}
                         idleColor={tokens.inkMuted}
-                        onStart={handleDragStart}
-                        onUpdate={handleDragUpdate}
-                        onEnd={handleDragEnd}
-                        onFinalize={handleDragFinalize}
+                        dragYSV={dragYSV}
+                        onLockScroll={setScrollLocked}
+                        onDragStart={handleFreshDragStart}
+                        onDragMove={handleFreshDragMove}
+                        onDragEnd={handleFreshDragEnd}
+                        onDragFinalize={finishFreshDragVisuals}
                       />
                     ) : null}
                   </View>
@@ -1755,29 +2101,32 @@ export default function ActiveWorkoutScreen() {
                 ) : null}
               </View>
             </HairlineCard>
-            </View>
+            </DraggableExerciseSlot>
           );
         })}
+        </View>
 
-        <Pressable
-          accessibilityRole="button"
-          onPress={handleDiscard}
-          style={({ pressed }) => [
-            styles.discardBtn,
-            {
-              borderColor: tokens.semantic.error.border,
-              backgroundColor: tokens.semantic.error.subtleBg,
-              opacity: pressed ? 0.8 : 1,
-            },
-          ]}
-        >
-          <Trash2 size={16} strokeWidth={1.75} color={tokens.semantic.error.fg} />
-          <Text
-            style={[styles.discardText, { color: tokens.semantic.error.fg }]}
+        {!isPendingStart ? (
+          <Pressable
+            accessibilityRole="button"
+            onPress={handleDiscard}
+            style={({ pressed }) => [
+              styles.discardBtn,
+              {
+                borderColor: tokens.semantic.error.border,
+                backgroundColor: tokens.semantic.error.subtleBg,
+                opacity: pressed ? 0.8 : 1,
+              },
+            ]}
           >
-            {isPendingStart ? 'Vorbereitung abbrechen' : 'Training verwerfen'}
-          </Text>
-        </Pressable>
+            <Trash2 size={16} strokeWidth={1.75} color={tokens.semantic.error.fg} />
+            <Text
+              style={[styles.discardText, { color: tokens.semantic.error.fg }]}
+            >
+              Training verwerfen
+            </Text>
+          </Pressable>
+        ) : null}
       </ScrollView>
 
       {/* Keyboard-attached >= 44pt Stepper & Vorwert Accessory Bar (DESIGN.md §6.1) */}
@@ -2256,24 +2605,56 @@ export default function ActiveWorkoutScreen() {
             },
           ]}
         >
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Übung hinzufügen"
-            onPress={handleAddExercise}
-            style={({ pressed }) => [
-              styles.pinnedAddBtn,
-              {
-                backgroundColor: tokens.card,
-                borderColor: tokens.hairlineStrong,
-                opacity: pressed ? 0.8 : 1,
-              },
-            ]}
-          >
-            <Plus size={16} strokeWidth={2} color={tokens.ink} />
-            <Text style={[styles.pinnedAddText, { color: tokens.ink }]}>
-              Übung hinzufügen
-            </Text>
-          </Pressable>
+          <View style={styles.pinnedFooterRow}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Übung hinzufügen"
+              onPress={handleAddExercise}
+              style={({ pressed }) => [
+                styles.pinnedAddBtn,
+                {
+                  backgroundColor: tokens.card,
+                  borderColor: tokens.hairlineStrong,
+                  opacity: pressed ? 0.8 : 1,
+                },
+              ]}
+            >
+              <Plus size={16} strokeWidth={2} color={tokens.ink} />
+              <Text style={[styles.pinnedAddText, { color: tokens.ink }]}>
+                Übung hinzufügen
+              </Text>
+            </Pressable>
+
+            {isPendingStart ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Vorbereitung abbrechen"
+                onPress={handleDiscard}
+                style={({ pressed }) => [
+                  styles.pinnedAddBtn,
+                  {
+                    backgroundColor: tokens.semantic.error.subtleBg,
+                    borderColor: tokens.semantic.error.border,
+                    opacity: pressed ? 0.8 : 1,
+                  },
+                ]}
+              >
+                <Trash2
+                  size={15}
+                  strokeWidth={1.75}
+                  color={tokens.semantic.error.fg}
+                />
+                <Text
+                  style={[
+                    styles.pinnedAddText,
+                    { color: tokens.semantic.error.fg },
+                  ]}
+                >
+                  Vorbereitung abbrechen
+                </Text>
+              </Pressable>
+            ) : null}
+          </View>
         </View>
       ) : null}
     </View>
@@ -2283,12 +2664,53 @@ export default function ActiveWorkoutScreen() {
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
+    position: 'relative',
+  },
+  fullscreenBorderOverlay: {
+    ...StyleSheet.absoluteFill,
+    zIndex: 99,
+  },
+  headerTimerPill: {
+    paddingHorizontal: spacing.xs,
+    paddingVertical: 4,
+    borderRadius: radii.full,
+    borderWidth: 1,
+  },
+  headerTimerText: {
+    ...typography.monoCaption,
+  },
+  exerciseListContainer: {
+    position: 'relative',
+    gap: spacing.md,
+  },
+  dragPlaceholder: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: 0,
+    borderRadius: radii.lg,
+    borderWidth: 1.5,
+    borderStyle: 'dashed',
+    zIndex: 0,
+  },
+  dragGripBtn: {
+    minWidth: MIN_TOUCH_TARGET - 4,
+    minHeight: MIN_TOUCH_TARGET - 4,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   pinnedFooter: {
     borderTopWidth: StyleSheet.hairlineWidth,
     paddingHorizontal: SCREEN_MARGIN,
     paddingTop: spacing.xs,
     alignItems: 'center',
+  },
+  pinnedFooterRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexWrap: 'wrap',
+    gap: spacing.xs,
   },
   pinnedAddBtn: {
     flexDirection: 'row',

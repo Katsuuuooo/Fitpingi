@@ -51,7 +51,9 @@ import {
 } from '@/domain/workouts/priorMatching';
 import {
   getExerciseNotesMap,
+  isSessionAutoFinished,
   isSessionPendingStart,
+  markSessionAutoFinished,
   MMKV_KEYS,
   setExerciseNotesMap,
   setPendingStartSessionId,
@@ -121,6 +123,7 @@ export interface RecentSessionSummary {
   durationSec: number;
   exerciseCount: number;
   totalVolumeKg: number;
+  autoFinished?: boolean;
 }
 
 export interface SessionSummaryDetail extends RecentSessionSummary {
@@ -134,6 +137,7 @@ export interface SessionSummaryDetail extends RecentSessionSummary {
     volumeKg: number | null;
     prs: DetectedPr[];
   }[];
+  primaryMuscles: MuscleGroup15[];
   totalPrCount: number;
 }
 
@@ -747,6 +751,13 @@ export async function getSessionSummary(
     };
   });
 
+  const primaryMuscleSet = new Set<MuscleGroup15>();
+  for (const ex of detail.exercises) {
+    for (const m of ex.primaryMuscles) {
+      primaryMuscleSet.add(m);
+    }
+  }
+
   return {
     id: detail.id,
     title: detail.title,
@@ -757,7 +768,9 @@ export async function getSessionSummary(
     exerciseCount: exercises.length,
     totalVolumeKg: Math.round(totalVolumeKg * 100) / 100,
     exercises,
+    primaryMuscles: Array.from(primaryMuscleSet),
     totalPrCount,
+    autoFinished: isSessionAutoFinished(detail.id),
   };
 }
 
@@ -848,6 +861,7 @@ export async function listRecentCompletedSessions(
       durationSec: Math.max(0, Math.floor((endMs - r.startedAt) / 1000)),
       exerciseCount: exs.length,
       totalVolumeKg: Math.round(vol * 100) / 100,
+      autoFinished: isSessionAutoFinished(r.id),
     };
   });
 }
@@ -2330,11 +2344,13 @@ export async function completeSession(
     saveChangesToTemplate: boolean;
     nowMs?: number;
     completedAtOverrideMs?: number;
+    autoFinished?: boolean;
   },
 ): Promise<void> {
   const nowMs = options.nowMs ?? Date.now();
   const completedAtMs = options.completedAtOverrideMs ?? nowMs;
   let completedExerciseKeys: string[] = [];
+  let completedTitle = 'Training';
 
   await runInTransaction(async () => {
     const rows = await db
@@ -2352,6 +2368,7 @@ export async function completeSession(
       return;
     }
     const session = rows[0];
+    completedTitle = session.title;
 
     const sessionExRefs = await db
       .select({
@@ -2620,6 +2637,13 @@ export async function completeSession(
     if (consumedKeys.length > 0) {
       setExerciseNotesMap(userId, nextMap);
     }
+  }
+
+  if (options.autoFinished) {
+    markSessionAutoFinished(sessionId);
+    void import('./restTimerService')
+      .then((mod) => mod.sendAutoFinishedWorkoutNotification(completedTitle))
+      .catch(() => undefined);
   }
 
   userStateStorage.remove(MMKV_KEYS.userState.activeSessionId);

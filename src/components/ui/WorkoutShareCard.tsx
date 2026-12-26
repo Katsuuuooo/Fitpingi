@@ -1,7 +1,8 @@
-import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import React, { useState } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { PrBadge } from '@/components/ui/Badges';
+import { MuscleHeatmap } from '@/components/ui/MuscleHeatmap';
 import { formatRestDuration } from '@/domain/workouts/prAndVolume';
 import type { SessionSummaryDetail } from '@/features/workouts/workoutRepo';
 import { radii, spacing } from '@/theme/tokens';
@@ -10,6 +11,8 @@ import { typography } from '@/theme/typography';
 
 export interface WorkoutShareCardProps {
   summary: SessionSummaryDetail;
+  /** When true (e.g. during PNG export/share), displays every exercise with no collapse limit. */
+  forceShowAllExercises?: boolean;
 }
 
 const MAX_SHARED_EXERCISES = 5;
@@ -22,12 +25,19 @@ function formatVolumeDe(kg: number): string {
  * Monochrome + accent Swiss editorial workout summary card designed for
  * clean PNG capture via `react-native-view-shot`.
  */
-export function WorkoutShareCard({ summary }: WorkoutShareCardProps) {
+export function WorkoutShareCard({
+  summary,
+  forceShowAllExercises = false,
+}: WorkoutShareCardProps) {
   const { tokens } = useTheme();
-  const visibleExercises = summary.exercises.slice(0, MAX_SHARED_EXERCISES);
+  const [expanded, setExpanded] = useState(false);
+  const showAll = forceShowAllExercises || expanded;
+  const visibleExercises = showAll
+    ? summary.exercises
+    : summary.exercises.slice(0, MAX_SHARED_EXERCISES);
   const remainingCount = Math.max(
     0,
-    summary.exercises.length - visibleExercises.length,
+    summary.exercises.length - MAX_SHARED_EXERCISES,
   );
 
   return (
@@ -167,11 +177,40 @@ export function WorkoutShareCard({ summary }: WorkoutShareCardProps) {
               ) : null}
             </View>
           ))}
-          {remainingCount > 0 ? (
-            <Text style={[styles.moreHint, { color: tokens.inkMuted }]}>
-              +{remainingCount} weitere {remainingCount === 1 ? 'Übung' : 'Übungen'}
-            </Text>
+          {remainingCount > 0 && !forceShowAllExercises ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={
+                expanded
+                  ? 'Weniger Übungen anzeigen'
+                  : `${remainingCount} weitere Übungen anzeigen`
+              }
+              onPress={() => setExpanded((prev) => !prev)}
+              style={({ pressed }) => ({
+                paddingTop: spacing.xs,
+                opacity: pressed ? 0.7 : 1,
+              })}
+            >
+              <Text style={[styles.moreHint, { color: tokens.accent.accentText }]}>
+                {expanded
+                  ? 'Weniger anzeigen'
+                  : `+${remainingCount} weitere ${remainingCount === 1 ? 'Übung' : 'Übungen'} anzeigen`}
+              </Text>
+            </Pressable>
           ) : null}
+        </View>
+      ) : null}
+
+      {summary.primaryMuscles.length > 0 ? (
+        <View style={[styles.heatmapWrap, { borderTopColor: tokens.hairline }]}>
+          <MuscleHeatmap
+            primaryMuscles={summary.primaryMuscles}
+            compact
+            size="sm"
+            showSideLabels
+            showLegend={false}
+            showLists={false}
+          />
         </View>
       ) : null}
     </View>
@@ -247,7 +286,11 @@ const styles = StyleSheet.create({
   },
   moreHint: {
     ...typography.monoCaption,
-    paddingTop: spacing.xs,
     textAlign: 'center',
+  },
+  heatmapWrap: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingTop: spacing.sm,
+    alignItems: 'center',
   },
 });

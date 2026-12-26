@@ -16,7 +16,10 @@ import Svg, { Rect } from 'react-native-svg';
 import {
   countRemainingWorkoutSets,
 } from '@/domain/widgets/widgetSnapshots';
-import { resolveIdleAutoFinishState } from '@/domain/workouts/idleAutoFinish';
+import {
+  formatIdleCountdown,
+  resolveIdleAutoFinishState,
+} from '@/domain/workouts/idleAutoFinish';
 import { findNextOpenSet } from '@/domain/workouts/nextSet';
 import { formatRestDuration } from '@/domain/workouts/prAndVolume';
 import { useAuth } from '@/features/auth/AuthProvider';
@@ -161,6 +164,7 @@ export function GlobalActiveWorkoutBar({
       void completeSession(userId, session.id, {
         saveChangesToTemplate: false,
         completedAtOverrideMs: idleState.finishCompletedAtMs,
+        autoFinished: true,
       }).then(() => loadSession());
       return;
     }
@@ -175,11 +179,13 @@ export function GlobalActiveWorkoutBar({
     }
   }, [idleState, loadSession, nowMs, session, userId]);
 
+  const isIdleWarning = Boolean(idleState?.isWarningActive && !hasTimer);
+
   useEffect(() => {
     if (!session || isHiddenRoute) {
       return;
     }
-    const intervalMs = hasTimer ? 250 : 1000;
+    const intervalMs = hasTimer || isIdleWarning ? 250 : 1000;
     const id = setInterval(() => {
       const current = Date.now();
       setNowMs(current);
@@ -201,7 +207,7 @@ export function GlobalActiveWorkoutBar({
       }
     }, intervalMs);
     return () => clearInterval(id);
-  }, [completingTimerFor, hasTimer, isHiddenRoute, loadSession, session, userId]);
+  }, [completingTimerFor, hasTimer, isHiddenRoute, isIdleWarning, loadSession, session, userId]);
 
   const handleAdjust = useCallback(async (deltaSec: number) => {
     if (!userId || !session?.timerEndsAtMs) return;
@@ -306,14 +312,19 @@ export function GlobalActiveWorkoutBar({
 
   const showIdleBorder = Boolean(idleState?.isWarningActive && !hasTimer);
   const idleBorderRadius = radii.xl;
-  const idleStroke = 2;
+  const idleStroke = 2.5;
   const innerW = Math.max(0, cardSize.w - idleStroke);
   const innerH = Math.max(0, cardSize.h - idleStroke);
+  const clampedR = Math.min(idleBorderRadius, innerW / 2, innerH / 2);
   const perimeter =
     innerW > 0 && innerH > 0
-      ? 2 * (innerW + innerH) - (8 - 2 * Math.PI) * Math.min(idleBorderRadius, innerH / 2)
+      ? 2 * (innerW + innerH) - (8 - 2 * Math.PI) * clampedR
       : 0;
-  const idleDashOffset = perimeter * (1 - (idleState?.remainingFraction ?? 1));
+  const remainingFrac = Math.max(
+    0,
+    Math.min(1, idleState?.remainingFraction ?? 0),
+  );
+  const idleDashOffset = perimeter * (1 - remainingFrac);
 
   return (
     <View
@@ -325,38 +336,20 @@ export function GlobalActiveWorkoutBar({
         },
       ]}
     >
+      <View onLayout={handleCardLayout} style={styles.cardOuter}>
       <View
-        onLayout={handleCardLayout}
         style={[
           styles.card,
           {
             backgroundColor: tokens.card,
             borderColor: hasTimer
               ? tokens.accent.accentBorder
-              : tokens.hairlineStrong,
+              : showIdleBorder
+                ? 'transparent'
+                : tokens.hairlineStrong,
           },
         ]}
       >
-        {showIdleBorder && cardSize.w > 0 && cardSize.h > 0 ? (
-          <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-            <Svg width={cardSize.w} height={cardSize.h}>
-              <Rect
-                x={idleStroke / 2}
-                y={idleStroke / 2}
-                width={innerW}
-                height={innerH}
-                rx={Math.min(idleBorderRadius, innerH / 2)}
-                ry={Math.min(idleBorderRadius, innerH / 2)}
-                fill="none"
-                stroke={tokens.accent.accentFill}
-                strokeWidth={idleStroke}
-                strokeOpacity={0.65}
-                strokeDasharray={`${perimeter}`}
-                strokeDashoffset={idleDashOffset}
-              />
-            </Svg>
-          </View>
-        ) : null}
         {hasTimer ? (
           <View style={[styles.progressTrack, { backgroundColor: tokens.inset }]}>
             <View
@@ -400,7 +393,7 @@ export function GlobalActiveWorkoutBar({
               {formatElapsedDuration(elapsedSec)} · {remainingSets}{' '}
               {remainingSets === 1 ? 'Satz offen' : 'Sätze offen'}
               {showIdleBorder && idleState
-                ? ` · Auto-Ende in ${Math.max(1, Math.ceil(idleState.remainingMs / 60000))}m`
+                ? ` · Auto-Ende in ${formatIdleCountdown(idleState.remainingMs)}`
                 : ' · Halten zum Beenden'}
             </Text>
           </View>
@@ -475,6 +468,39 @@ export function GlobalActiveWorkoutBar({
           </View>
         ) : null}
       </View>
+      {showIdleBorder && cardSize.w > 0 && cardSize.h > 0 ? (
+        <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+          <Svg width={cardSize.w} height={cardSize.h}>
+            <Rect
+              x={idleStroke / 2}
+              y={idleStroke / 2}
+              width={innerW}
+              height={innerH}
+              rx={clampedR}
+              ry={clampedR}
+              fill="none"
+              stroke={tokens.hairlineStrong}
+              strokeWidth={1}
+            />
+            <Rect
+              x={idleStroke / 2}
+              y={idleStroke / 2}
+              width={innerW}
+              height={innerH}
+              rx={clampedR}
+              ry={clampedR}
+              fill="none"
+              stroke={tokens.accent.accentFill}
+              strokeWidth={idleStroke}
+              strokeOpacity={0.9}
+              strokeLinecap="round"
+              strokeDasharray={`${perimeter}`}
+              strokeDashoffset={idleDashOffset}
+            />
+          </Svg>
+        </View>
+      ) : null}
+      </View>
     </View>
   );
 }
@@ -483,6 +509,9 @@ const styles = StyleSheet.create({
   wrapper: {
     paddingHorizontal: SCREEN_MARGIN,
     paddingBottom: 2,
+  },
+  cardOuter: {
+    position: 'relative',
   },
   card: {
     borderRadius: radii.xl,

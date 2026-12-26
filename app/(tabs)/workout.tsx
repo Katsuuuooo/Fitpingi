@@ -159,10 +159,6 @@ export default function WorkoutTabScreen() {
         style={{ backgroundColor: tokens.canvas }}
         contentContainerStyle={styles.content}
       >
-        <View style={styles.header}>
-          <Text style={[styles.title, { color: tokens.inkBlack }]}>Training</Text>
-        </View>
-
         {activeSession ? (
           <HairlineCard>
             <Pressable
@@ -364,9 +360,31 @@ export default function WorkoutTabScreen() {
                   ]}
                 >
                   <View style={styles.historyMain}>
-                    <Text style={[styles.rowTitle, { color: tokens.ink }]}>
-                      {s.title}
-                    </Text>
+                    <View style={styles.historyTitleRow}>
+                      <Text style={[styles.rowTitle, { color: tokens.ink }]}>
+                        {s.title}
+                      </Text>
+                      {s.autoFinished ? (
+                        <View
+                          style={[
+                            styles.autoBadge,
+                            {
+                              backgroundColor: tokens.semantic.warning.subtleBg,
+                              borderColor: tokens.semantic.warning.border,
+                            },
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.autoBadgeText,
+                              { color: tokens.semantic.warning.fg },
+                            ]}
+                          >
+                            Auto-Ende
+                          </Text>
+                        </View>
+                      ) : null}
+                    </View>
                     <View style={styles.historyMeta}>
                       <Text style={[styles.monoMeta, { color: tokens.inkMuted }]}>
                         {s.logicalDate}
@@ -523,6 +541,21 @@ const styles = StyleSheet.create({
   historyMain: {
     flex: 1,
     gap: 3,
+  },
+  historyTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    flexWrap: 'wrap',
+  },
+  autoBadge: {
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+    borderRadius: radii.xs,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  autoBadgeText: {
+    ...typography.badge,
   },
   historyMeta: {
     flexDirection: 'row',

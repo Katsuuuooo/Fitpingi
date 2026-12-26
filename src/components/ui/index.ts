@@ -38,6 +38,12 @@ export {
   ExerciseThumbnail,
   type ExerciseThumbnailProps,
 } from './ExerciseThumbnail';
+export {
+  DynamicCalendarList,
+  formatDayMonthLinesDe,
+  formatWeekdayLongDe,
+  type DynamicCalendarListProps,
+} from './DynamicCalendarList';
 export { GlobalActiveWorkoutBar } from './GlobalActiveWorkoutBar';
 export {
   HairlineCard,

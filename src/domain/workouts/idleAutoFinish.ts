@@ -7,11 +7,29 @@
  * timestamp of the last tracked set as its completion time.
  */
 
-// shortcut: temporary test thresholds requested in issue #3 (restore to 30m / 2h after testing)
-export const IDLE_WARNING_AFTER_MS = 3 * 60 * 1000;
-export const IDLE_AUTO_FINISH_AFTER_MS = 10 * 60 * 1000;
+// shortcut: temporary test thresholds requested in issue #4 (restore to 30m / 2h after testing)
+export const IDLE_WARNING_AFTER_MS = 30 * 1000;
+export const IDLE_AUTO_FINISH_AFTER_MS = 60 * 1000;
 export const IDLE_COUNTDOWN_WINDOW_MS =
   IDLE_AUTO_FINISH_AFTER_MS - IDLE_WARNING_AFTER_MS;
+
+/**
+ * Formats the remaining auto-finish countdown in German.
+ * Shows exact seconds when under 1 minute (issue #4).
+ */
+export function formatIdleCountdown(remainingMs: number): string {
+  const safeMs = Math.max(0, Number.isFinite(remainingMs) ? remainingMs : 0);
+  if (safeMs <= 0) {
+    return '0s';
+  }
+  const totalSec = Math.ceil(safeMs / 1000);
+  if (totalSec < 60) {
+    return `${totalSec}s`;
+  }
+  const mins = Math.floor(totalSec / 60);
+  const secs = totalSec % 60;
+  return secs > 0 ? `${mins}:${String(secs).padStart(2, '0')}m` : `${mins}m`;
+}
 
 type IdleSetLike = {
   isCompleted: boolean;

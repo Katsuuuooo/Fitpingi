@@ -410,10 +410,6 @@ export default function SettingsScreen() {
       style={{ backgroundColor: tokens.canvas }}
       contentContainerStyle={styles.content}
     >
-      <Text style={[styles.title, { color: tokens.inkBlack }]}>
-        Einstellungen
-      </Text>
-
       {feedbackBanner ? (
         <StatusBanner
           variant={feedbackBanner.variant}

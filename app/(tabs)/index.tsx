@@ -1,4 +1,3 @@
-import * as Haptics from 'expo-haptics';
 import { useFocusEffect, useRouter } from 'expo-router';
 import {
   AlertTriangle,
@@ -13,7 +12,6 @@ import {
   Clock,
   Dumbbell,
   FastForward,
-  GripVertical,
   Moon,
   Pencil,
   Play,
@@ -23,16 +21,17 @@ import {
 } from 'lucide-react-native';
 import React, { useCallback, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 
 import {
   ActionButton,
   BottomSheetShell,
+  DynamicCalendarList,
   HairlineCard,
   SegmentedSwitch,
   StatusBanner,
   type BottomSheetModalHandle as BottomSheetModal,
 } from '@/components/ui';
+import { formatWeekdayLongDe } from '@/components/ui/DynamicCalendarList';
 import { getCurrentLogicalDate } from '@/domain/date/logicalDate';
 import {
   formatDecimalDe,
@@ -43,7 +42,6 @@ import {
   previewShiftCycleSchedule,
   previewSwapSchedule,
 } from '@/domain/planner/schedulePreview';
-import { resolveDropIndex } from '@/domain/workouts/reorderList';
 import {
   addIsoDays,
   diffIsoDays,
@@ -63,6 +61,7 @@ import {
   applySpontaneousRestDay,
   createOneOffSwapOverride,
   getActivePlanContext,
+  moveCalendarDayInRange,
   shiftCycleByDays,
   syncAutoShiftIfNeeded,
   undoAutoShift,
@@ -158,59 +157,6 @@ const EMPTY_NUTRITION_SUMMARY: NutritionDaySummary = {
   fatProgress: 0,
 };
 
-function CalendarDragHandle({
-  idx,
-  dayLabel,
-  activeColor,
-  idleColor,
-  isDragging,
-  onStart,
-  onUpdate,
-  onEnd,
-  onFinalize,
-}: {
-  idx: number;
-  dayLabel: string;
-  activeColor: string;
-  idleColor: string;
-  isDragging: boolean;
-  onStart: (idx: number) => void;
-  onUpdate: (idx: number, translationY: number) => void;
-  onEnd: (idx: number, translationY: number) => void;
-  onFinalize: () => void;
-}) {
-  const gesture = React.useMemo(
-    () =>
-      Gesture.Pan()
-        .runOnJS(true)
-        .activeOffsetY([-4, 4])
-        .shouldCancelWhenOutside(false)
-        .onStart(() => onStart(idx))
-        .onUpdate((event) => onUpdate(idx, event.translationY))
-        .onEnd((event) => onEnd(idx, event.translationY))
-        .onFinalize(onFinalize),
-    [idx, onEnd, onFinalize, onStart, onUpdate],
-  );
-
-  return (
-    <GestureDetector gesture={gesture}>
-      <View
-        accessible
-        accessibilityRole="button"
-        accessibilityLabel={`${dayLabel} ziehen zum Tauschen`}
-        hitSlop={6}
-        style={{ paddingHorizontal: 2, paddingVertical: 6 }}
-      >
-        <GripVertical
-          size={16}
-          strokeWidth={1.75}
-          color={isDragging ? activeColor : idleColor}
-        />
-      </View>
-    </GestureDetector>
-  );
-}
-
 export default function TodayScreen() {
   const { tokens } = useTheme();
   const { userId, pendingOutboxCount, refreshPendingOutboxCount } = useAuth();
@@ -250,10 +196,7 @@ export default function TodayScreen() {
     | { kind: 'swap'; targetDate: string }
     | { kind: 'shift'; shiftDays: number }
   >(null);
-  const calendarRowHeightsRef = useRef<number[]>([]);
-  const [draggingCalIdx, setDraggingCalIdx] = useState<number | null>(null);
-  const [calDragOffsetY, setCalDragOffsetY] = useState(0);
-  const [calTargetIdx, setCalTargetIdx] = useState<number | null>(null);
+  const [calDragging, setCalDragging] = useState(false);
 
   const applyResolvedPlan = useCallback(
     (data: ActivePlanData | null, currentLogicalDate: string) => {
@@ -567,68 +510,35 @@ export default function TodayScreen() {
     [loadTodayState, logicalDate, userId],
   );
 
-  const handleCalDragStart = useCallback((idx: number) => {
-    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(
-      () => undefined,
-    );
-    setDraggingCalIdx(idx);
-    setCalDragOffsetY(0);
-    setCalTargetIdx(idx);
-  }, []);
-
-  const handleCalDragUpdate = useCallback(
-    (idx: number, translationY: number) => {
-      setCalDragOffsetY(translationY);
-      const heights = weekDays.map(
-        (_, i) => calendarRowHeightsRef.current[i] ?? 52,
-      );
-      setCalTargetIdx(resolveDropIndex(idx, translationY, heights, 52));
-    },
-    [weekDays],
-  );
-
-  const handleCalDragFinalize = useCallback(() => {
-    setDraggingCalIdx(null);
-    setCalDragOffsetY(0);
-    setCalTargetIdx(null);
-  }, []);
-
-  const handleCalDragEnd = useCallback(
-    async (idx: number, translationY: number) => {
-      const heights = weekDays.map(
-        (_, i) => calendarRowHeightsRef.current[i] ?? 52,
-      );
-      const targetIdx = resolveDropIndex(idx, translationY, heights, 52);
-      handleCalDragFinalize();
-      const source = weekDays[idx];
-      const target = weekDays[targetIdx];
-      if (!userId || !source || !target || idx === targetIdx) {
+  const handleMoveCalendarDay = useCallback(
+    async (fromIdx: number, toIdx: number) => {
+      const source = weekDays[fromIdx];
+      const target = weekDays[toIdx];
+      if (!userId || !source || !target || fromIdx === toIdx) {
         return;
       }
       setBusy(true);
       setActionError(null);
       setActionNotice(null);
       try {
-        void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(
-          () => undefined,
-        );
-        await createOneOffSwapOverride(userId, source.date, target.date);
+        const dates = weekDays.map((d) => d.date);
+        await moveCalendarDayInRange(userId, dates, fromIdx, toIdx);
         const refreshed = await getActivePlanContext(userId, logicalDate);
         applyResolvedPlan(refreshed, logicalDate);
         setActionNotice(
-          `${formatWeekdayShortDe(source.date)} ${formatShortDateDe(source.date)} ↔ ${formatWeekdayShortDe(target.date)} ${formatShortDateDe(target.date)} getauscht.`,
+          `${formatWeekdayShortDe(source.date)} ${formatShortDateDe(source.date)} auf ${formatWeekdayShortDe(target.date)} ${formatShortDateDe(target.date)} verschoben.`,
         );
       } catch (err: unknown) {
         setActionError(
           err instanceof Error
             ? err.message
-            : 'Tage konnten nicht getauscht werden.',
+            : 'Tage konnten nicht verschoben werden.',
         );
       } finally {
         setBusy(false);
       }
     },
-    [applyResolvedPlan, handleCalDragFinalize, logicalDate, userId, weekDays],
+    [applyResolvedPlan, logicalDate, userId, weekDays],
   );
 
   const handleConfirmPullSelection = useCallback(async () => {
@@ -750,22 +660,48 @@ export default function TodayScreen() {
   return (
     <>
       <ScrollView
-        scrollEnabled={draggingCalIdx === null}
+        scrollEnabled={!calDragging}
         style={{ backgroundColor: tokens.canvas }}
         contentContainerStyle={styles.content}
       >
-        <View style={styles.header}>
-          <View style={styles.dateRow}>
-            <Calendar
-              size={16}
-              strokeWidth={1.75}
-              color={tokens.accent.accentText}
-            />
-            <Text style={[styles.dateText, { color: tokens.ink }]}>
-              {formatWeekdayShortDe(logicalDate)},{' '}
-              {formatShortDateDe(logicalDate)}
+        <View style={styles.headerBar}>
+          <View style={styles.headerDateCol}>
+            <Text style={[styles.headerWeekday, { color: tokens.inkSecondary }]}>
+              {formatWeekdayLongDe(logicalDate)}
             </Text>
+            <View style={styles.dateRow}>
+              <Calendar
+                size={15}
+                strokeWidth={1.75}
+                color={tokens.accent.accentText}
+              />
+              <Text style={[styles.headerDateValue, { color: tokens.inkBlack }]}>
+                {formatShortDateDe(logicalDate)}{logicalDate.slice(0, 4)}
+              </Text>
+            </View>
           </View>
+          {todayDay ? (
+            <View
+              style={[
+                styles.headerStatusPill,
+                {
+                  backgroundColor: getStatusBadgeColors(todayDay.status).bg,
+                  borderColor: getStatusBadgeColors(todayDay.status).border,
+                },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.statusBadgeText,
+                  { color: getStatusBadgeColors(todayDay.status).fg },
+                ]}
+              >
+                {todayDay.slotType === 'workout'
+                  ? (todayDay.templateName ?? 'Training')
+                  : getStatusLabel(todayDay.status)}
+              </Text>
+            </View>
+          ) : null}
         </View>
 
         {pendingOutboxCount > 0 ? (
@@ -1128,106 +1064,194 @@ export default function TodayScreen() {
               </View>
             ) : (
               <>
-                <View style={styles.todaySummaryBox}>
-                  <View style={styles.todayBadgesRow}>
-                    {(() => {
-                      const badge = getStatusBadgeColors(todayDay.status);
-                      return (
-                        <View
-                          style={[
-                            styles.statusBadge,
-                            {
-                              backgroundColor: badge.bg,
-                              borderColor: badge.border,
-                            },
-                          ]}
-                        >
-                          <Text
+                {todayDay.status === 'workout_planned' ? (
+                  <View style={styles.todayPlannedRow}>
+                    <View style={styles.todayPlannedLeft}>
+                      <View style={styles.todayBadgesRow}>
+                        {(() => {
+                          const badge = getStatusBadgeColors(todayDay.status);
+                          return (
+                            <View
+                              style={[
+                                styles.statusBadge,
+                                {
+                                  backgroundColor: badge.bg,
+                                  borderColor: badge.border,
+                                },
+                              ]}
+                            >
+                              <Text
+                                style={[
+                                  styles.statusBadgeText,
+                                  { color: badge.fg },
+                                ]}
+                              >
+                                {getStatusLabel(todayDay.status)}
+                              </Text>
+                            </View>
+                          );
+                        })()}
+                        {todayDay.plannedTimeLocal ? (
+                          <View
                             style={[
-                              styles.statusBadgeText,
-                              { color: badge.fg },
+                              styles.timeChip,
+                              {
+                                backgroundColor: tokens.inset,
+                                borderColor: tokens.hairlineStrong,
+                              },
                             ]}
                           >
-                            {getStatusLabel(todayDay.status)}
-                          </Text>
-                        </View>
-                      );
-                    })()}
-                    {todayDay.plannedTimeLocal ? (
-                      <View
-                        style={[
-                          styles.timeChip,
-                          {
-                            backgroundColor: tokens.inset,
-                            borderColor: tokens.hairlineStrong,
-                          },
-                        ]}
-                      >
-                        <Clock
-                          size={12}
-                          strokeWidth={1.75}
-                          color={tokens.ink}
-                        />
-                        <Text
-                          style={[
-                            styles.statusBadgeText,
-                            { color: tokens.ink },
-                          ]}
-                        >
-                          {todayDay.plannedTimeLocal} Uhr
-                        </Text>
+                            <Clock
+                              size={12}
+                              strokeWidth={1.75}
+                              color={tokens.ink}
+                            />
+                            <Text
+                              style={[
+                                styles.statusBadgeText,
+                                { color: tokens.ink },
+                              ]}
+                            >
+                              {todayDay.plannedTimeLocal} Uhr
+                            </Text>
+                          </View>
+                        ) : null}
                       </View>
-                    ) : null}
-                  </View>
-
-                  {isRestLikeStatus(todayDay.status) ? (
-                    <View style={styles.restHeadingRow}>
-                      <Moon
-                        size={20}
-                        strokeWidth={1.75}
-                        color={tokens.ink}
-                      />
                       <Text
                         style={[
                           styles.todayMainTitle,
                           { color: tokens.inkBlack },
                         ]}
+                        numberOfLines={2}
                       >
-                        Heute ist Rest Day
+                        {todayDay.templateName ?? 'Training'}
                       </Text>
                     </View>
-                  ) : (
-                    <Text
-                      style={[
-                        styles.todayMainTitle,
-                        { color: tokens.inkBlack },
-                      ]}
-                      numberOfLines={2}
-                    >
-                      {todayDay.templateName ?? 'Training'}
-                    </Text>
-                  )}
 
-                  {isRestLikeStatus(todayDay.status) && nextWorkout ? (
-                    <Text
-                      style={[styles.bodySm, { color: tokens.inkSecondary }]}
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="Training starten"
+                      disabled={busy}
+                      onPress={() => void handleStartPlannedWorkout()}
+                      style={({ pressed }) => [
+                        styles.todayStartBtn,
+                        {
+                          backgroundColor: tokens.accent.accentFill,
+                          borderColor: tokens.accent.accentBorder,
+                          opacity: pressed || busy ? 0.8 : 1,
+                        },
+                      ]}
                     >
-                      Nächstes Training: {formatWeekdayShortDe(nextWorkout.date)}{' '}
-                      {formatShortDateDe(nextWorkout.date)} ·{' '}
-                      {nextWorkout.templateName ?? 'Training'}
-                    </Text>
-                  ) : null}
-                </View>
+                      <Play
+                        size={18}
+                        strokeWidth={2.25}
+                        color={tokens.accent.onAccentText}
+                      />
+                      <Text
+                        style={[
+                          styles.todayStartBtnText,
+                          { color: tokens.accent.onAccentText },
+                        ]}
+                      >
+                        Training starten
+                      </Text>
+                    </Pressable>
+                  </View>
+                ) : (
+                  <View style={styles.todaySummaryBox}>
+                    <View style={styles.todayBadgesRow}>
+                      {(() => {
+                        const badge = getStatusBadgeColors(todayDay.status);
+                        return (
+                          <View
+                            style={[
+                              styles.statusBadge,
+                              {
+                                backgroundColor: badge.bg,
+                                borderColor: badge.border,
+                              },
+                            ]}
+                          >
+                            <Text
+                              style={[
+                                styles.statusBadgeText,
+                                { color: badge.fg },
+                              ]}
+                            >
+                              {getStatusLabel(todayDay.status)}
+                            </Text>
+                          </View>
+                        );
+                      })()}
+                      {todayDay.plannedTimeLocal ? (
+                        <View
+                          style={[
+                            styles.timeChip,
+                            {
+                              backgroundColor: tokens.inset,
+                              borderColor: tokens.hairlineStrong,
+                            },
+                          ]}
+                        >
+                          <Clock
+                            size={12}
+                            strokeWidth={1.75}
+                            color={tokens.ink}
+                          />
+                          <Text
+                            style={[
+                              styles.statusBadgeText,
+                              { color: tokens.ink },
+                            ]}
+                          >
+                            {todayDay.plannedTimeLocal} Uhr
+                          </Text>
+                        </View>
+                      ) : null}
+                    </View>
+
+                    {isRestLikeStatus(todayDay.status) ? (
+                      <View style={styles.restHeadingRow}>
+                        <Moon
+                          size={20}
+                          strokeWidth={1.75}
+                          color={tokens.ink}
+                        />
+                        <Text
+                          style={[
+                            styles.todayMainTitle,
+                            { color: tokens.inkBlack },
+                          ]}
+                        >
+                          Heute ist Rest Day
+                        </Text>
+                      </View>
+                    ) : (
+                      <Text
+                        style={[
+                          styles.todayMainTitle,
+                          { color: tokens.inkBlack },
+                        ]}
+                        numberOfLines={2}
+                      >
+                        {todayDay.templateName ?? 'Training'}
+                      </Text>
+                    )}
+
+                    {isRestLikeStatus(todayDay.status) && nextWorkout ? (
+                      <Text
+                        style={[styles.bodySm, { color: tokens.inkSecondary }]}
+                      >
+                        Nächstes Training: {formatWeekdayShortDe(nextWorkout.date)}{' '}
+                        {formatShortDateDe(nextWorkout.date)} ·{' '}
+                        {nextWorkout.templateName ?? 'Training'}
+                      </Text>
+                    ) : null}
+                  </View>
+                )}
 
                 {todayDay.status === 'workout_planned' ? (
                   <View style={styles.actionsStack}>
-                    <ActionButton
-                      variant="primary"
-                      icon={Play}
-                      label="Training starten"
-                      disabled={busy}
-                      onPress={() => void handleStartPlannedWorkout()}
-                    />
                     <ActionButton
                       variant="secondary"
                       icon={SkipForward}
@@ -1463,126 +1487,16 @@ export default function TodayScreen() {
               {viewMode === 'calendar' ? (
                 <View style={styles.rowsList}>
                   <Text style={[typography.caption, { color: tokens.inkMuted }]}>
-                    Am Griff ziehen, um zwei Tage direkt zu tauschen.
+                    Am Griff ziehen, um Tage dynamisch zu verschieben.
                   </Text>
-                  {weekDays.map((day, idx) => {
-                    const isDragging = draggingCalIdx === idx;
-                    const isDropTarget =
-                      draggingCalIdx !== null &&
-                      draggingCalIdx !== idx &&
-                      calTargetIdx === idx;
-                    // Preview the exact pure swap dynamically while dragging.
-                    const previewDay =
-                      draggingCalIdx !== null &&
-                      calTargetIdx !== null &&
-                      draggingCalIdx !== calTargetIdx
-                        ? idx === draggingCalIdx
-                          ? weekDays[calTargetIdx]!
-                          : idx === calTargetIdx
-                            ? weekDays[draggingCalIdx]!
-                            : day
-                        : day;
-                    const badge = getStatusBadgeColors(previewDay.status);
-                    const isToday = day.date === logicalDate;
-                    const label =
-                      previewDay.slotType === 'workout'
-                        ? (previewDay.templateName ?? 'Training')
-                        : getStatusLabel(previewDay.status);
-                    return (
-                      <View
-                        key={day.date}
-                        onLayout={(e) => {
-                          calendarRowHeightsRef.current[idx] =
-                            e.nativeEvent.layout.height;
-                        }}
-                        style={[
-                          styles.scheduleRow,
-                          {
-                            backgroundColor: isDropTarget
-                              ? tokens.accent.accentSubtleBg
-                              : isToday
-                                ? tokens.accent.accentSubtleBg
-                                : tokens.inset,
-                            borderColor: isDragging || isDropTarget
-                              ? tokens.accent.accentBorder
-                              : isToday
-                                ? tokens.accent.accentBorder
-                                : tokens.hairline,
-                            zIndex: isDragging ? 50 : 1,
-                            transform: isDragging
-                              ? [{ translateY: calDragOffsetY }]
-                              : undefined,
-                            opacity: isDragging ? 0.94 : 1,
-                          },
-                        ]}
-                      >
-                        <View style={styles.scheduleDateCol}>
-                          <Text
-                            style={[
-                              styles.monoRowLabel,
-                              {
-                                color: isToday
-                                  ? tokens.accent.accentText
-                                  : tokens.ink,
-                              },
-                            ]}
-                          >
-                            {formatWeekdayShortDe(day.date)}
-                          </Text>
-                          <Text
-                            style={[
-                              styles.monoRowSub,
-                              {
-                                color: isToday
-                                  ? tokens.ink
-                                  : tokens.inkSecondary,
-                              },
-                            ]}
-                          >
-                            {formatShortDateDe(day.date)}
-                          </Text>
-                        </View>
-                        <Text
-                          style={[
-                            styles.scheduleName,
-                            { color: tokens.inkBlack },
-                          ]}
-                          numberOfLines={1}
-                        >
-                          {label}
-                        </Text>
-                        <View
-                          style={[
-                            styles.statusBadge,
-                            {
-                              backgroundColor: badge.bg,
-                              borderColor: badge.border,
-                            },
-                          ]}
-                        >
-                          <Text
-                            style={[
-                              styles.statusBadgeText,
-                              { color: badge.fg },
-                            ]}
-                          >
-                            {getStatusLabel(previewDay.status)}
-                          </Text>
-                        </View>
-                        <CalendarDragHandle
-                          idx={idx}
-                          dayLabel={`${formatWeekdayShortDe(day.date)} ${formatShortDateDe(day.date)}`}
-                          activeColor={tokens.accent.accentText}
-                          idleColor={tokens.inkMuted}
-                          isDragging={isDragging}
-                          onStart={handleCalDragStart}
-                          onUpdate={handleCalDragUpdate}
-                          onEnd={handleCalDragEnd}
-                          onFinalize={handleCalDragFinalize}
-                        />
-                      </View>
-                    );
-                  })}
+                  <DynamicCalendarList
+                    days={weekDays}
+                    logicalDate={logicalDate}
+                    onMoveDay={(fromIdx, toIdx) =>
+                      void handleMoveCalendarDay(fromIdx, toIdx)
+                    }
+                    onDraggingChange={setCalDragging}
+                  />
                 </View>
               ) : (
                 <View style={styles.rowsList}>
@@ -1984,6 +1898,54 @@ const styles = StyleSheet.create({
   content: {
     padding: SCREEN_MARGIN,
     gap: spacing.md,
+  },
+  headerBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+  },
+  headerDateCol: {
+    gap: 2,
+  },
+  headerWeekday: {
+    ...typography.caption,
+  },
+  headerDateValue: {
+    ...typography.headingMd,
+  },
+  headerStatusPill: {
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 6,
+    borderRadius: radii.full,
+    borderWidth: 1,
+    maxWidth: '52%',
+  },
+  todayPlannedRow: {
+    flexDirection: 'row',
+    alignItems: 'stretch',
+    gap: spacing.sm,
+  },
+  todayPlannedLeft: {
+    flexShrink: 1,
+    justifyContent: 'center',
+    gap: spacing.xs,
+    maxWidth: '52%',
+  },
+  todayStartBtn: {
+    flex: 1,
+    minHeight: MIN_TOUCH_TARGET + 8,
+    borderRadius: radii.md,
+    borderWidth: 1,
+    paddingHorizontal: spacing.sm,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.xs,
+  },
+  todayStartBtnText: {
+    ...typography.label,
+    textAlign: 'center',
   },
   header: {
     gap: spacing.xs,

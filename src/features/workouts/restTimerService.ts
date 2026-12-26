@@ -27,12 +27,14 @@ export async function configureRestNotifications(): Promise<void> {
   Notifications.setNotificationHandler({
     handleNotification: async (notification) => {
       const kind = notification.request.content.data?.kind;
-      const isReminder =
-        kind === 'supplement_reminder' || kind === 'preworkout_reminder';
+      const showForeground =
+        kind === 'supplement_reminder' ||
+        kind === 'preworkout_reminder' ||
+        kind === 'auto_finished_workout';
       return {
-        shouldShowBanner: isReminder,
-        shouldShowList: isReminder,
-        shouldPlaySound: isReminder,
+        shouldShowBanner: showForeground,
+        shouldShowList: showForeground,
+        shouldPlaySound: showForeground,
         shouldSetBadge: false,
       };
     },
@@ -144,6 +146,35 @@ export async function scheduleRestTimerNotification(
     return id;
   } catch {
     return null;
+  }
+}
+
+/**
+ * Sends a short immediate local notification when an idle workout is
+ * auto-finished by the timeout.
+ */
+export async function sendAutoFinishedWorkoutNotification(
+  workoutTitle: string,
+): Promise<void> {
+  try {
+    await configureRestNotifications();
+    const granted = await ensureLocalNotificationPermission();
+    if (!granted) {
+      return;
+    }
+    await Notifications.scheduleNotificationAsync({
+      content: {
+        title: 'Training automatisch beendet',
+        body: `„${workoutTitle}“ wurde wegen Inaktivität beendet.`,
+        sound: 'default',
+        data: {
+          kind: 'auto_finished_workout',
+        },
+      },
+      trigger: null,
+    });
+  } catch {
+    // Best-effort on unsupported runtimes.
   }
 }
 

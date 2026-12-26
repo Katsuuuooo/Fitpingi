@@ -13,6 +13,7 @@ import {
   getCurrentLogicalDate,
   isValidIsoDate,
 } from '@/domain/date/logicalDate';
+import { buildSwapChain } from '@/domain/dnd/dragReorder';
 import {
   computePendingAutoShift,
   computeUndoAutoShift,
@@ -577,6 +578,36 @@ export async function syncAutoShiftIfNeeded(
   triggerBackgroundSync(userId);
   reschedulePreworkoutInBackground(userId);
   return { ...pending, shiftBatchId };
+}
+
+/**
+ * Persists a dynamic calendar day move (`fromIndex` -> `toIndex`) across the
+ * visible chronological `dates` slice as a minimal monotonic swap chain so
+ * intermediate days shift dynamically without losing or duplicating any day.
+ */
+export async function moveCalendarDayInRange(
+  userId: string,
+  dates: readonly string[],
+  fromIndex: number,
+  toIndex: number,
+  baseNowMs: number = Date.now(),
+): Promise<string[]> {
+  const chain = buildSwapChain(dates, fromIndex, toIndex);
+  if (chain.length === 0) {
+    return [];
+  }
+  const createdIds: string[] = [];
+  for (let i = 0; i < chain.length; i += 1) {
+    const [dateA, dateB] = chain[i]!;
+    const id = await createOneOffSwapOverride(
+      userId,
+      dateA,
+      dateB,
+      baseNowMs + i,
+    );
+    createdIds.push(id);
+  }
+  return createdIds;
 }
 
 /**
