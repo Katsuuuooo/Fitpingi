@@ -200,6 +200,8 @@ interface FocusedFieldCtx {
 
 const DRAG_SPRING_CONFIG = DRAG_SPRING;
 const EXERCISE_COLLAPSED_FALLBACK_HEIGHT = 76;
+const DRAG_AUTOSCROLL_EDGE_PX = 84;
+const DRAG_AUTOSCROLL_MAX_SPEED = 12;
 
 function DraggableExerciseSlot({
   exerciseId,
@@ -279,6 +281,7 @@ function FreshExerciseDragGrip({
   activeColor,
   idleColor,
   dragYSV,
+  scrollDeltaSV,
   onLockScroll,
   onDragStart,
   onDragMove,
@@ -292,9 +295,10 @@ function FreshExerciseDragGrip({
   activeColor: string;
   idleColor: string;
   dragYSV: SharedValue<number>;
+  scrollDeltaSV: SharedValue<number>;
   onLockScroll: (locked: boolean) => void;
-  onDragStart: (exerciseId: string, index: number) => void;
-  onDragMove: (index: number, translationY: number) => void;
+  onDragStart: (exerciseId: string, index: number, absoluteY: number) => void;
+  onDragMove: (index: number, translationY: number, absoluteY: number) => void;
   onDragEnd: (index: number, translationY: number) => void;
   onDragFinalize: () => void;
 }) {
@@ -304,27 +308,29 @@ function FreshExerciseDragGrip({
         .activeOffsetY([-3, 3])
         .failOffsetX([-32, 32])
         .shouldCancelWhenOutside(false)
-        .onStart(() => {
+        .onStart((event) => {
           'worklet';
+          scrollDeltaSV.set(0);
           dragYSV.set(0);
-          runOnJS(onDragStart)(exerciseId, index);
+          runOnJS(onDragStart)(exerciseId, index, event.absoluteY);
         })
         .onUpdate((event) => {
           'worklet';
-          dragYSV.set(event.translationY);
-          runOnJS(onDragMove)(index, event.translationY);
+          dragYSV.set(event.translationY + scrollDeltaSV.get());
+          runOnJS(onDragMove)(index, event.translationY, event.absoluteY);
         })
         .onEnd((event) => {
           'worklet';
-          const finalY = event.translationY;
+          const finalY = event.translationY + scrollDeltaSV.get();
           runOnJS(onDragEnd)(index, finalY);
         })
         .onFinalize(() => {
           'worklet';
+          scrollDeltaSV.set(0);
           dragYSV.set(0);
           runOnJS(onDragFinalize)();
         }),
-    [dragYSV, exerciseId, index, onDragEnd, onDragFinalize, onDragMove, onDragStart],
+    [dragYSV, exerciseId, index, onDragEnd, onDragFinalize, onDragMove, onDragStart, scrollDeltaSV],
   );
 
   return (
@@ -374,7 +380,17 @@ export default function ActiveWorkoutScreen() {
   const slotYRef = useRef<Record<string, number>>({});
   const slotHeightRef = useRef<Record<string, number>>({});
   const collapsedHeightRef = useRef<Record<string, number>>({});
+  const scrollOffsetYRef = useRef(0);
+  const scrollViewportHRef = useRef(0);
+  const scrollContentHRef = useRef(0);
+  const scrollViewTopOnScreenRef = useRef(0);
+  const dragStartScrollYRef = useRef(0);
+  const lastRawTranslationYRef = useRef(0);
+  const lastAbsoluteYRef = useRef<number | null>(null);
+  const activeDragFromIndexRef = useRef<number | null>(null);
+  const autoScrollTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const dragYSV = useSharedValue(0);
+  const scrollDeltaSV = useSharedValue(0);
   const placeholderTopSV = useSharedValue(0);
   const [scrollLocked, setScrollLocked] = useState(false);
   const dragAccordionRef = useRef<DragAccordionState>({
@@ -917,25 +933,53 @@ export default function ActiveWorkoutScreen() {
     reloadRef.current = reload;
   }, [reload]);
 
-  const getDragHeights = useCallback((exercises: readonly ActiveExerciseDetail[]) => {
-    const measured = Object.values(collapsedHeightRef.current).filter(
-      (h) => Number.isFinite(h) && h > 0,
-    );
-    const avgCollapsed =
-      measured.length > 0
-        ? measured.reduce((sum, h) => sum + h, 0) / measured.length
-        : EXERCISE_COLLAPSED_FALLBACK_HEIGHT;
-    return exercises.map(
-      (ex) => collapsedHeightRef.current[ex.id] ?? avgCollapsed,
-    );
+  const getDragHeights = useCallback(
+    (exercises: readonly ActiveExerciseDetail[], draggingExerciseId?: string | null) => {
+      const measured = Object.values(collapsedHeightRef.current).filter(
+        (h) => Number.isFinite(h) && h > 0,
+      );
+      const avgCollapsed =
+        measured.length > 0
+          ? measured.reduce((sum, h) => sum + h, 0) / measured.length
+          : EXERCISE_COLLAPSED_FALLBACK_HEIGHT;
+      return exercises.map((ex) => {
+        if (ex.id === draggingExerciseId) {
+          return collapsedHeightRef.current[ex.id] ?? avgCollapsed;
+        }
+        if (ex.id === openExerciseId) {
+          return (
+            slotHeightRef.current[ex.id] ??
+            collapsedHeightRef.current[ex.id] ??
+            avgCollapsed
+          );
+        }
+        return collapsedHeightRef.current[ex.id] ?? avgCollapsed;
+      });
+    },
+    [openExerciseId],
+  );
+
+  const stopAutoScroll = useCallback(() => {
+    if (autoScrollTimerRef.current !== null) {
+      clearInterval(autoScrollTimerRef.current);
+      autoScrollTimerRef.current = null;
+    }
+    activeDragFromIndexRef.current = null;
+    lastAbsoluteYRef.current = null;
+    lastRawTranslationYRef.current = 0;
   }, []);
+
+  useEffect(() => stopAutoScroll, [stopAutoScroll]);
 
   const syncDragPlaceholderFromMeasured = useCallback(() => {
     const currentSession = sessionRef.current;
     if (!currentSession) return;
     setDragVisual((prev) => {
       if (prev.fromIndex === null || prev.targetIndex === null) return prev;
-      const heights = getDragHeights(currentSession.exercises);
+      const heights = getDragHeights(
+        currentSession.exercises,
+        dragAccordionRef.current.draggingId,
+      );
       const nextPlaceholderHeight =
         heights[prev.fromIndex] ?? EXERCISE_COLLAPSED_FALLBACK_HEIGHT;
       const nextPlaceholderTop = computePlaceholderTop(
@@ -974,16 +1018,16 @@ export default function ActiveWorkoutScreen() {
       isCollapsed: boolean,
     ) => {
       if (height > 0) {
+        const prevSlot = slotHeightRef.current[exerciseId];
         slotHeightRef.current[exerciseId] = height;
         if (isCollapsed) {
-          const prev = collapsedHeightRef.current[exerciseId];
           collapsedHeightRef.current[exerciseId] = height;
-          if (
-            dragAccordionRef.current.draggingId !== null &&
-            (prev === undefined || Math.abs(prev - height) >= 0.5)
-          ) {
-            syncDragPlaceholderFromMeasured();
-          }
+        }
+        if (
+          dragAccordionRef.current.draggingId !== null &&
+          (prevSlot === undefined || Math.abs(prevSlot - height) >= 0.5)
+        ) {
+          syncDragPlaceholderFromMeasured();
         }
       }
       slotYRef.current[exerciseId] = y;
@@ -991,37 +1035,17 @@ export default function ActiveWorkoutScreen() {
     [syncDragPlaceholderFromMeasured],
   );
 
-  const handleFreshDragStart = useCallback(
-    (exerciseId: string, index: number) => {
+  const updateDragTargetForTranslation = useCallback(
+    (fromIndex: number, effectiveTranslationY: number) => {
       const currentSession = sessionRef.current;
       if (!currentSession) return;
-      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(
-        () => undefined,
+      const heights = getDragHeights(
+        currentSession.exercises,
+        dragAccordionRef.current.draggingId,
       );
-      dragAccordionRef.current = beginDragCollapse(exerciseId, openExerciseId);
-      setScrollLocked(true);
-      lastDragTargetRef.current = index;
-      const heights = getDragHeights(currentSession.exercises);
-      const top = computePlaceholderTop(index, index, heights, spacing.md);
-      placeholderTopSV.set(top);
-      setDragVisual({
-        fromIndex: index,
-        targetIndex: index,
-        shifts: new Array<number>(currentSession.exercises.length).fill(0),
-        placeholderHeight: heights[index] ?? EXERCISE_COLLAPSED_FALLBACK_HEIGHT,
-      });
-    },
-    [getDragHeights, openExerciseId, placeholderTopSV],
-  );
-
-  const handleFreshDragMove = useCallback(
-    (fromIndex: number, translationY: number) => {
-      const currentSession = sessionRef.current;
-      if (!currentSession) return;
-      const heights = getDragHeights(currentSession.exercises);
       const nextTarget = resolveInsertionIndex(
         fromIndex,
-        translationY,
+        effectiveTranslationY,
         heights,
         spacing.md,
       );
@@ -1053,8 +1077,93 @@ export default function ActiveWorkoutScreen() {
     [getDragHeights, placeholderTopSV],
   );
 
+  const startAutoScrollLoop = useCallback(() => {
+    if (autoScrollTimerRef.current !== null) return;
+    autoScrollTimerRef.current = setInterval(() => {
+      const fromIndex = activeDragFromIndexRef.current;
+      const absY = lastAbsoluteYRef.current;
+      const viewportH = scrollViewportHRef.current;
+      if (fromIndex === null || absY === null || viewportH <= 0) return;
+
+      const viewportTop = scrollViewTopOnScreenRef.current;
+      const viewportBottom = viewportTop + viewportH;
+      let step = 0;
+
+      if (absY < viewportTop + DRAG_AUTOSCROLL_EDGE_PX) {
+        const ratio = Math.min(
+          1,
+          Math.max(0, (viewportTop + DRAG_AUTOSCROLL_EDGE_PX - absY) / DRAG_AUTOSCROLL_EDGE_PX),
+        );
+        step = -Math.ceil(ratio * DRAG_AUTOSCROLL_MAX_SPEED);
+      } else if (absY > viewportBottom - DRAG_AUTOSCROLL_EDGE_PX) {
+        const ratio = Math.min(
+          1,
+          Math.max(0, (absY - (viewportBottom - DRAG_AUTOSCROLL_EDGE_PX)) / DRAG_AUTOSCROLL_EDGE_PX),
+        );
+        step = Math.ceil(ratio * DRAG_AUTOSCROLL_MAX_SPEED);
+      }
+
+      if (step === 0) return;
+      const maxScrollY = Math.max(0, scrollContentHRef.current - viewportH);
+      const nextY = Math.max(0, Math.min(maxScrollY, scrollOffsetYRef.current + step));
+      if (Math.abs(nextY - scrollOffsetYRef.current) < 0.5) return;
+
+      scrollOffsetYRef.current = nextY;
+      scrollRef.current?.scrollTo({ y: nextY, animated: false });
+      const delta = nextY - dragStartScrollYRef.current;
+      scrollDeltaSV.set(delta);
+      const effectiveY = lastRawTranslationYRef.current + delta;
+      dragYSV.set(effectiveY);
+      updateDragTargetForTranslation(fromIndex, effectiveY);
+    }, 16);
+  }, [dragYSV, scrollDeltaSV, updateDragTargetForTranslation]);
+
+  const handleFreshDragStart = useCallback(
+    (exerciseId: string, index: number, absoluteY: number) => {
+      const currentSession = sessionRef.current;
+      if (!currentSession) return;
+      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(
+        () => undefined,
+      );
+      dragAccordionRef.current = beginDragCollapse(exerciseId, openExerciseId);
+      setScrollLocked(true);
+      lastDragTargetRef.current = index;
+      activeDragFromIndexRef.current = index;
+      dragStartScrollYRef.current = scrollOffsetYRef.current;
+      lastRawTranslationYRef.current = 0;
+      lastAbsoluteYRef.current = absoluteY;
+      scrollDeltaSV.set(0);
+      scrollRef.current?.measureInWindow?.((_x, y) => {
+        scrollViewTopOnScreenRef.current = y;
+      });
+      startAutoScrollLoop();
+      const heights = getDragHeights(currentSession.exercises, exerciseId);
+      const top = computePlaceholderTop(index, index, heights, spacing.md);
+      placeholderTopSV.set(top);
+      setDragVisual({
+        fromIndex: index,
+        targetIndex: index,
+        shifts: new Array<number>(currentSession.exercises.length).fill(0),
+        placeholderHeight: heights[index] ?? EXERCISE_COLLAPSED_FALLBACK_HEIGHT,
+      });
+    },
+    [getDragHeights, openExerciseId, placeholderTopSV, scrollDeltaSV, startAutoScrollLoop],
+  );
+
+  const handleFreshDragMove = useCallback(
+    (fromIndex: number, translationY: number, absoluteY: number) => {
+      lastRawTranslationYRef.current = translationY;
+      lastAbsoluteYRef.current = absoluteY;
+      const effectiveTranslationY = translationY + scrollDeltaSV.get();
+      updateDragTargetForTranslation(fromIndex, effectiveTranslationY);
+    },
+    [scrollDeltaSV, updateDragTargetForTranslation],
+  );
+
   const finishFreshDragVisuals = useCallback(
     (nextAnchorId?: string | null) => {
+      stopAutoScroll();
+      scrollDeltaSV.set(0);
       lastDragTargetRef.current = null;
       setScrollLocked(false);
       const { nextExpandedId, nextState } = endDragRestore(
@@ -1077,20 +1186,23 @@ export default function ActiveWorkoutScreen() {
         openId: nextExpandedId,
       });
     },
-    [currentExerciseId],
+    [currentExerciseId, scrollDeltaSV, stopAutoScroll],
   );
 
   const handleFreshDragEnd = useCallback(
-    (fromIndex: number, translationY: number) => {
+    (fromIndex: number, effectiveTranslationY: number) => {
       const currentSession = sessionRef.current;
       if (!currentSession || !userId) {
         finishFreshDragVisuals();
         return;
       }
-      const heights = getDragHeights(currentSession.exercises);
+      const heights = getDragHeights(
+        currentSession.exercises,
+        dragAccordionRef.current.draggingId,
+      );
       const toIndex = resolveInsertionIndex(
         fromIndex,
-        translationY,
+        effectiveTranslationY,
         heights,
         spacing.md,
       );
@@ -1635,6 +1747,16 @@ export default function ActiveWorkoutScreen() {
       <ScrollView
         ref={scrollRef}
         scrollEnabled={!scrollLocked && !isDragMode}
+        scrollEventThrottle={16}
+        onScroll={(e) => {
+          scrollOffsetYRef.current = e.nativeEvent.contentOffset.y;
+        }}
+        onLayout={(e) => {
+          scrollViewportHRef.current = e.nativeEvent.layout.height;
+        }}
+        onContentSizeChange={(_w, h) => {
+          scrollContentHRef.current = h;
+        }}
         contentContainerStyle={[
           styles.content,
           { paddingBottom: Math.max(insets.bottom, spacing.md) + 120 },
@@ -1656,8 +1778,9 @@ export default function ActiveWorkoutScreen() {
           />
         ) : null}
         {session.exercises.map((ex, exIdx) => {
-          // Collapse all cards cleanly while dragging so the list is compact and exact (item 13).
-          const isCollapsed = isDragMode || ex.id !== openExerciseId;
+          const isDragging = dragVisual.fromIndex === exIdx;
+          // Only collapse the dragged card itself; dragging a closed card keeps the open one open.
+          const isCollapsed = isDragging || ex.id !== openExerciseId;
           const collapsedSummary = formatCollapsedExerciseSummary({
             sets: ex.sets,
             sideMode: ex.sideMode,
@@ -1679,8 +1802,6 @@ export default function ActiveWorkoutScreen() {
                 ? 'Für nächstes Training'
                 : 'Nur dieses Training'
             : null;
-
-          const isDragging = dragVisual.fromIndex === exIdx;
 
           return (
             <DraggableExerciseSlot
@@ -1833,6 +1954,7 @@ export default function ActiveWorkoutScreen() {
                         activeColor={tokens.accent.accentText}
                         idleColor={tokens.inkMuted}
                         dragYSV={dragYSV}
+                        scrollDeltaSV={scrollDeltaSV}
                         onLockScroll={setScrollLocked}
                         onDragStart={handleFreshDragStart}
                         onDragMove={handleFreshDragMove}

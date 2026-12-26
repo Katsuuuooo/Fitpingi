@@ -525,9 +525,6 @@ export default function TodayScreen() {
         await moveCalendarDayInRange(userId, dates, fromIdx, toIdx);
         const refreshed = await getActivePlanContext(userId, logicalDate);
         applyResolvedPlan(refreshed, logicalDate);
-        setActionNotice(
-          `${formatWeekdayShortDe(source.date)} ${formatShortDateDe(source.date)} auf ${formatWeekdayShortDe(target.date)} ${formatShortDateDe(target.date)} verschoben.`,
-        );
       } catch (err: unknown) {
         setActionError(
           err instanceof Error
