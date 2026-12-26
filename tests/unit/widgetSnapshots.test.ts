@@ -308,7 +308,7 @@ describe('buildWorkoutLiveActivitySnapshot & Android ongoing copy', () => {
     const weighted = buildWorkoutLiveActivitySnapshot({
       sessionId: 's-w',
       workoutTitle: 'Pull',
-      workoutStartedAtMs: nowMs - 300_000,
+      workoutStartedAtMs: nowMs - 60_000,
       timerKind: 'rest',
       timerEndsAtMs: nowMs - 5_000, // expired
       timerTotalSeconds: 90,
@@ -339,7 +339,7 @@ describe('buildWorkoutLiveActivitySnapshot & Android ongoing copy', () => {
     const bw = buildWorkoutLiveActivitySnapshot({
       sessionId: 's-bw',
       workoutTitle: 'Core',
-      workoutStartedAtMs: nowMs - 300_000,
+      workoutStartedAtMs: nowMs - 60_000,
       timerKind: null,
       timerEndsAtMs: null,
       timerTotalSeconds: null,
@@ -368,7 +368,7 @@ describe('buildWorkoutLiveActivitySnapshot & Android ongoing copy', () => {
     const assisted = buildWorkoutLiveActivitySnapshot({
       sessionId: 's-as',
       workoutTitle: 'Pull',
-      workoutStartedAtMs: nowMs - 300_000,
+      workoutStartedAtMs: nowMs - 60_000,
       timerKind: null,
       timerEndsAtMs: null,
       timerTotalSeconds: null,

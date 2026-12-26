@@ -186,20 +186,21 @@ function ExerciseDragHandle({
   isDragging: boolean;
   activeColor: string;
   idleColor: string;
-  onStart: (exerciseId: string) => void;
-  onUpdate: (translationY: number) => void;
-  onEnd: (exIdx: number, translationY: number) => void;
+  onStart: (exerciseId: string, absoluteY: number) => void;
+  onUpdate: (absoluteY: number) => void;
+  onEnd: (exIdx: number, absoluteY: number) => void;
   onFinalize: () => void;
 }) {
   const gesture = React.useMemo(
     () =>
       Gesture.Pan()
         .runOnJS(true)
-        .activeOffsetY([-4, 4])
+        .minDistance(0)
+        .activeOffsetY([-2, 2])
         .shouldCancelWhenOutside(false)
-        .onStart(() => onStart(exerciseId))
-        .onUpdate((event) => onUpdate(event.translationY))
-        .onEnd((event) => onEnd(exIdx, event.translationY))
+        .onStart((event) => onStart(exerciseId, event.absoluteY))
+        .onUpdate((event) => onUpdate(event.absoluteY))
+        .onEnd((event) => onEnd(exIdx, event.absoluteY))
         .onFinalize(onFinalize),
     [exIdx, exerciseId, onEnd, onFinalize, onStart, onUpdate],
   );
@@ -244,6 +245,9 @@ export default function ActiveWorkoutScreen() {
   const exerciseHeightRef = useRef<Record<string, number>>({});
   const [draggingExId, setDraggingExId] = useState<string | null>(null);
   const [dragOffsetY, setDragOffsetY] = useState(0);
+  const dragStartAbsYRef = useRef(0);
+  const sessionRef = useRef<ActiveSessionDetail | null>(null);
+  const reloadRef = useRef<() => Promise<void>>(async () => undefined);
   const [accordionOverride, setAccordionOverride] =
     useState<AccordionOverride | null>(null);
   const [noteTarget, setNoteTarget] = useState<{
@@ -674,16 +678,17 @@ export default function ActiveWorkoutScreen() {
       });
     }
   }, [currentExerciseId, focusExerciseId, focusSeq, session]);
-  const handleDragStart = useCallback((exerciseId: string) => {
+  const handleDragStart = useCallback((exerciseId: string, absoluteY: number) => {
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(
       () => undefined,
     );
+    dragStartAbsYRef.current = absoluteY;
     setDraggingExId(exerciseId);
     setDragOffsetY(0);
   }, []);
 
-  const handleDragUpdate = useCallback((translationY: number) => {
-    setDragOffsetY(translationY);
+  const handleDragUpdate = useCallback((absoluteY: number) => {
+    setDragOffsetY(absoluteY - dragStartAbsYRef.current);
   }, []);
 
   const handleDragFinalize = useCallback(() => {
@@ -691,19 +696,29 @@ export default function ActiveWorkoutScreen() {
     setDragOffsetY(0);
   }, []);
 
+  useEffect(() => {
+    sessionRef.current = session;
+  }, [session]);
+
+  useEffect(() => {
+    reloadRef.current = reload;
+  }, [reload]);
+
   const handleDragEnd = useCallback(
-    (exIdx: number, translationY: number) => {
-      if (!session || !userId) {
+    (exIdx: number, absoluteY: number) => {
+      const currentSession = sessionRef.current;
+      if (!currentSession || !userId) {
         handleDragFinalize();
         return;
       }
-      const heights = session.exercises.map(
+      const deltaY = absoluteY - dragStartAbsYRef.current;
+      const heights = currentSession.exercises.map(
         (item) => exerciseHeightRef.current[item.id] ?? 84,
       );
-      const toIdx = resolveDropIndex(exIdx, translationY, heights);
+      const toIdx = resolveDropIndex(exIdx, deltaY, heights);
       handleDragFinalize();
       if (toIdx !== exIdx) {
-        const reordered = moveItemByIndex(session.exercises, exIdx, toIdx);
+        const reordered = moveItemByIndex(currentSession.exercises, exIdx, toIdx);
         void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(
           () => undefined,
         );
@@ -712,12 +727,12 @@ export default function ActiveWorkoutScreen() {
         );
         void reorderSessionExercises(
           userId,
-          session.id,
+          currentSession.id,
           reordered.map((item) => item.id),
-        ).then(() => reload());
+        ).then(() => reloadRef.current());
       }
     },
-    [handleDragFinalize, reload, session, userId],
+    [handleDragFinalize, userId],
   );
 
   const toggleExerciseCollapsed = useCallback(

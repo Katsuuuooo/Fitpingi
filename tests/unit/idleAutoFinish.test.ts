@@ -9,7 +9,7 @@ import {
 describe('resolveIdleAutoFinishState', () => {
   const start = 1_000_000;
 
-  it('stays inactive before 30 minutes', () => {
+  it('stays inactive before warning threshold', () => {
     const state = resolveIdleAutoFinishState(
       start,
       [],
@@ -21,7 +21,7 @@ describe('resolveIdleAutoFinishState', () => {
     expect(state.finishCompletedAtMs).toBe(start);
   });
 
-  it('activates warning countdown between 30m and 2h', () => {
+  it('activates warning countdown between warning and auto-finish thresholds', () => {
     const mid = start + (IDLE_WARNING_AFTER_MS + IDLE_AUTO_FINISH_AFTER_MS) / 2;
     const state = resolveIdleAutoFinishState(start, [], mid);
     expect(state.isWarningActive).toBe(true);
@@ -29,14 +29,14 @@ describe('resolveIdleAutoFinishState', () => {
     expect(state.remainingFraction).toBeCloseTo(0.5, 4);
   });
 
-  it('triggers auto-finish at 2h using last tracked set timestamp', () => {
-    const lastSet = start + 12 * 60 * 1000;
+  it('triggers auto-finish at threshold using last tracked set timestamp', () => {
+    const lastSet = start + 2 * 60 * 1000;
     const state = resolveIdleAutoFinishState(
       start,
       [
         {
           sets: [
-            { isCompleted: true, completedAt: start + 5 * 60 * 1000 },
+            { isCompleted: true, completedAt: start + 1 * 60 * 1000 },
             { isCompleted: true, completedAt: lastSet },
             { isCompleted: false, completedAt: null },
           ],
@@ -51,11 +51,11 @@ describe('resolveIdleAutoFinishState', () => {
   });
 
   it('resets idle anchor when a newer set is tracked', () => {
-    const recentSet = start + 40 * 60 * 1000;
+    const recentSet = start + IDLE_WARNING_AFTER_MS + 60 * 1000;
     const state = resolveIdleAutoFinishState(
       start,
       [{ sets: [{ isCompleted: true, completedAt: recentSet }] }],
-      recentSet + 10 * 60 * 1000,
+      recentSet + 60 * 1000,
     );
     expect(state.isWarningActive).toBe(false);
     expect(state.shouldAutoFinish).toBe(false);

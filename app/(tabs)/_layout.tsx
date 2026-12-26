@@ -22,6 +22,7 @@ export default function TabsLayout() {
   return (
     <Tabs
       screenOptions={{
+        headerShown: false,
         headerStyle: {
           backgroundColor: tokens.canvas,
         },
@@ -52,6 +53,7 @@ export default function TabsLayout() {
         },
         sceneStyle: {
           backgroundColor: tokens.canvas,
+          paddingTop: insets.top,
         },
       }}
     >

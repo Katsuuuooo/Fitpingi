@@ -11,6 +11,11 @@ import {
   formatWeekdayShortDe,
   type ResolvedScheduleDay,
 } from '../planner/scheduler';
+import {
+  IDLE_AUTO_FINISH_AFTER_MS,
+  IDLE_WARNING_AFTER_MS,
+  resolveIdleAutoFinishState,
+} from '../workouts/idleAutoFinish';
 
 // ============================================================================
 // Pure Widget & Live Activity Snapshot Builders (zero RN / Expo imports)
@@ -613,26 +618,12 @@ export function buildWorkoutLiveActivitySnapshot(
     input.timerEndsAtMs > input.nowMs + 1000 &&
     (input.timerKind === 'rest' || input.timerKind === 'side_switch');
 
-  const IDLE_WARNING_MS = 30 * 60 * 1000;
-  const IDLE_AUTO_FINISH_MS = 2 * 60 * 60 * 1000;
-  let lastTrackedAtMs: number | null = null;
-  for (const ex of input.exercises) {
-    for (const s of ex.sets) {
-      if (
-        s.isCompleted &&
-        typeof s.completedAt === 'number' &&
-        Number.isFinite(s.completedAt)
-      ) {
-        if (lastTrackedAtMs === null || s.completedAt > lastTrackedAtMs) {
-          lastTrackedAtMs = s.completedAt;
-        }
-      }
-    }
-  }
-  const idleAnchorMs = Math.max(input.workoutStartedAtMs, lastTrackedAtMs ?? 0);
-  const idleMs = Math.max(0, input.nowMs - idleAnchorMs);
-  const hasIdleCountdown =
-    !hasActiveTimer && idleMs >= IDLE_WARNING_MS && idleMs < IDLE_AUTO_FINISH_MS;
+  const idleState = resolveIdleAutoFinishState(
+    input.workoutStartedAtMs,
+    input.exercises,
+    input.nowMs,
+  );
+  const hasIdleCountdown = !hasActiveTimer && idleState.isWarningActive;
 
   const timerKind: WidgetTimerKind = hasActiveTimer
     ? input.timerKind === 'side_switch'
@@ -659,12 +650,12 @@ export function buildWorkoutLiveActivitySnapshot(
     hasActiveTimer && input.timerEndsAtMs !== null
       ? Math.min(input.nowMs, input.timerEndsAtMs - totalSec * 1000)
       : hasIdleCountdown
-        ? idleAnchorMs + IDLE_WARNING_MS
+        ? idleState.anchorMs + IDLE_WARNING_AFTER_MS
         : null;
   const timerEndsAtMs = hasActiveTimer
     ? input.timerEndsAtMs
     : hasIdleCountdown
-      ? idleAnchorMs + IDLE_AUTO_FINISH_MS
+      ? idleState.anchorMs + IDLE_AUTO_FINISH_AFTER_MS
       : null;
 
   return {

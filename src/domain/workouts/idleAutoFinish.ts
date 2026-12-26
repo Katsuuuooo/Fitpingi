@@ -7,8 +7,9 @@
  * timestamp of the last tracked set as its completion time.
  */
 
-export const IDLE_WARNING_AFTER_MS = 30 * 60 * 1000;
-export const IDLE_AUTO_FINISH_AFTER_MS = 2 * 60 * 60 * 1000;
+// shortcut: temporary test thresholds requested in issue #3 (restore to 30m / 2h after testing)
+export const IDLE_WARNING_AFTER_MS = 3 * 60 * 1000;
+export const IDLE_AUTO_FINISH_AFTER_MS = 10 * 60 * 1000;
 export const IDLE_COUNTDOWN_WINDOW_MS =
   IDLE_AUTO_FINISH_AFTER_MS - IDLE_WARNING_AFTER_MS;
 
