@@ -11,7 +11,8 @@
     "lint": "expo lint",
     "test": "vitest run",
     "db:generate": "drizzle-kit generate",
-    "db:generate:custom": "drizzle-kit generate --custom"
+    "db:generate:custom": "drizzle-kit generate --custom",
+    "ios:bump": "node scripts/bump-ios-build.mjs"
   },
   "dependencies": {
     "@expo-google-fonts/geist": "0.4.2",
