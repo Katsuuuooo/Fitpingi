@@ -234,6 +234,8 @@ const BACK_MUSCLE_PATHS: readonly {
 export interface MuscleSilhouetteProps {
   primarySet: ReadonlySet<MuscleGroup15>;
   secondarySet: ReadonlySet<MuscleGroup15>;
+  /** Optional normalized load intensity map `(0, 1]` to scale saturation per muscle. */
+  muscleIntensities?: Readonly<Partial<Record<MuscleGroup15, number>>>;
   baseFill: string;
   primaryFill: string;
   secondaryFill: string;
@@ -261,6 +263,7 @@ export interface MuscleSilhouetteProps {
 export function MuscleSilhouette({
   primarySet,
   secondarySet,
+  muscleIntensities,
   baseFill,
   primaryFill,
   secondaryFill,
@@ -293,6 +296,27 @@ export function MuscleSilhouette({
         fillOpacity: 1,
         stroke: selectedStroke ?? outlineStroke,
         strokeWidth: 1.15,
+      };
+    }
+    if (muscleIntensities) {
+      const rawIntensity = muscleIntensities[m];
+      if (typeof rawIntensity === 'number' && rawIntensity > 0) {
+        const clamped = Math.min(1, Math.max(0.05, rawIntensity));
+        const fillOpacity = 0.16 + 0.84 * Math.pow(clamped, 0.85);
+        return {
+          fill: primaryFill,
+          fillOpacity: selectedMuscle ? fillOpacity * 0.55 : fillOpacity,
+          stroke: outlineStroke,
+          strokeWidth: 0.5,
+          strokeOpacity: 0.38 + 0.32 * clamped,
+        };
+      }
+      return {
+        fill: baseFill,
+        fillOpacity: selectedMuscle ? 0.65 : 0.92,
+        stroke: outlineStroke,
+        strokeWidth: 0.55,
+        strokeOpacity: 0.55,
       };
     }
     if (primarySet.has(m)) {
@@ -426,6 +450,8 @@ export function MuscleSilhouette({
 export interface MuscleHeatmapProps {
   primaryMuscles?: readonly MuscleGroup15[];
   secondaryMuscles?: readonly MuscleGroup15[];
+  /** Optional normalized load intensity map `(0, 1]` to scale saturation per muscle. */
+  muscleIntensities?: Readonly<Partial<Record<MuscleGroup15, number>>>;
   /** Compact mode for template cards & tight headers (hides chip lists & legend by default). */
   compact?: boolean;
   /** Size preset for the front/back silhouette ('sm' | 'md' | 'lg'). Defaults to 'sm' when compact, 'md' otherwise. */
@@ -434,6 +460,8 @@ export interface MuscleHeatmapProps {
   showSideLabels?: boolean;
   /** Show Primär/Sekundär legend. Defaults to !compact && !interactive. */
   showLegend?: boolean;
+  /** Show a compact intensity gradient bar ("Wenig → Viel") when `muscleIntensities` is provided. */
+  showIntensityScale?: boolean;
   /** Show Primäre / Sekundäre Muskeln chip lists below the card. Defaults to !compact && !interactive. */
   showLists?: boolean;
   /** Enable exclusive tap-to-filter mode on muscle zones. Auto-enabled when `onSelectMuscle` is provided unless explicitly false. */
@@ -449,20 +477,24 @@ export interface MuscleHeatmapProps {
 }
 
 const EMPTY_MUSCLES: readonly MuscleGroup15[] = [];
+const INTENSITY_SWATCH_OPACITIES = [0.22, 0.42, 0.62, 0.82, 1.0] as const;
 
 /**
  * Front/back anatomical muscle heatmap supporting:
  * - Full detail view (ExerciseDetailSheet) with legend & labeled German muscle lists
  * - Compact card preview (template cards & summaries)
+ * - Volume-weighted saturation mode via `muscleIntensities`
  * - Interactive exclusive muscle filter mode (Exercise Picker)
  */
 export function MuscleHeatmap({
   primaryMuscles = EMPTY_MUSCLES,
   secondaryMuscles = EMPTY_MUSCLES,
+  muscleIntensities,
   compact = false,
   size,
   showSideLabels,
   showLegend,
+  showIntensityScale = false,
   showLists,
   interactive,
   selectedMuscle = null,
@@ -508,6 +540,7 @@ export function MuscleHeatmap({
         <MuscleSilhouette
           primarySet={primarySet}
           secondarySet={secondarySet}
+          muscleIntensities={muscleIntensities}
           baseFill={tokens.inset}
           primaryFill={tokens.accent.accentFill}
           secondaryFill={tokens.accent.accentFill}
@@ -527,6 +560,27 @@ export function MuscleHeatmap({
             </Text>
             <Text style={[styles.sideLabel, { color: tokens.inkMuted }]}>
               Hinten
+            </Text>
+          </View>
+        ) : null}
+        {showIntensityScale && muscleIntensities ? (
+          <View style={styles.intensityScaleRow}>
+            <Text style={[styles.intensityLabel, { color: tokens.inkMuted }]}>
+              Wenig
+            </Text>
+            <View style={styles.intensitySwatches}>
+              {INTENSITY_SWATCH_OPACITIES.map((op) => (
+                <View
+                  key={op}
+                  style={[
+                    styles.intensitySwatch,
+                    { backgroundColor: tokens.accent.accentFill, opacity: op },
+                  ]}
+                />
+              ))}
+            </View>
+            <Text style={[styles.intensityLabel, { color: tokens.inkMuted }]}>
+              Viel
             </Text>
           </View>
         ) : null}
@@ -550,6 +604,7 @@ export function MuscleHeatmap({
           <MuscleSilhouette
             primarySet={primarySet}
             secondarySet={secondarySet}
+            muscleIntensities={muscleIntensities}
             baseFill={tokens.card}
             primaryFill={tokens.accent.accentFill}
             secondaryFill={tokens.accent.accentFill}
@@ -766,5 +821,25 @@ const styles = StyleSheet.create({
   },
   emptyText: {
     ...typography.caption,
+  },
+  intensityScaleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    marginTop: 6,
+  },
+  intensitySwatches: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+  },
+  intensitySwatch: {
+    width: 14,
+    height: 6,
+    borderRadius: 2,
+  },
+  intensityLabel: {
+    ...typography.badge,
   },
 });

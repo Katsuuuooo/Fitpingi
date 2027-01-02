@@ -26,7 +26,7 @@ import {
   Trophy,
   Zap,
 } from 'lucide-react-native';
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   Keyboard,
@@ -213,22 +213,24 @@ const COLLAPSE_LAYOUT_TRANSITION = LinearTransition.duration(210).easing(
 function DraggableExerciseSlot({
   exerciseId,
   index,
-  isDragged,
   isCollapsed,
   shiftY,
+  activeDragIdSV,
   dragYSV,
   instantResetSV,
+  dropCommitSeq,
   disableLayoutAnim,
   onMeasure,
   children,
 }: {
   exerciseId: string;
   index: number;
-  isDragged: boolean;
   isCollapsed: boolean;
   shiftY: number;
+  activeDragIdSV: SharedValue<string | null>;
   dragYSV: SharedValue<number>;
   instantResetSV: SharedValue<number>;
+  dropCommitSeq: number;
   disableLayoutAnim: boolean;
   onMeasure: (
     exerciseId: string,
@@ -241,20 +243,21 @@ function DraggableExerciseSlot({
 }) {
   const shiftSV = useSharedValue(0);
 
-  useEffect(() => {
-    if (instantResetSV.get() === 1) {
+  useLayoutEffect(() => {
+    if (instantResetSV.get() === 1 || activeDragIdSV.get() === null) {
       shiftSV.set(shiftY);
       return;
     }
     shiftSV.set(withSpring(shiftY, DRAG_SPRING_CONFIG));
-  }, [instantResetSV, shiftSV, shiftY]);
+  }, [activeDragIdSV, dropCommitSeq, instantResetSV, shiftSV, shiftY]);
 
   const animStyle = useAnimatedStyle(() => {
-    if (isDragged) {
+    const isActive = activeDragIdSV.get() === exerciseId;
+    if (isActive) {
       return {
         transform: [{ translateY: dragYSV.get() }, { scale: 1.02 }],
         zIndex: 60,
-        opacity: 0.96,
+        opacity: 1,
       };
     }
     return {
@@ -262,7 +265,7 @@ function DraggableExerciseSlot({
       zIndex: 1,
       opacity: 1,
     };
-  }, [isDragged]);
+  });
 
   const handleLayout = useCallback(
     (e: LayoutChangeEvent) => {
@@ -381,7 +384,6 @@ export default function ActiveWorkoutScreen() {
   const insets = useSafeAreaInsets();
 
   const optionsSheetRef = useRef<BottomSheetModal>(null);
-  const restSheetRef = useRef<BottomSheetModal>(null);
   const noteSheetRef = useRef<BottomSheetModal>(null);
   const detailSheetRef = useRef<BottomSheetModal>(null);
   const [detailExercise, setDetailExercise] =
@@ -402,12 +404,18 @@ export default function ActiveWorkoutScreen() {
   const lastAbsoluteYRef = useRef<number | null>(null);
   const activeDragFromIndexRef = useRef<number | null>(null);
   const autoScrollTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const activeDragIdSV = useSharedValue<string | null>(null);
   const dragYSV = useSharedValue(0);
   const scrollDeltaSV = useSharedValue(0);
   const instantResetSV = useSharedValue(0);
   const placeholderTopSV = useSharedValue(0);
   const didHandleDragEndRef = useRef(false);
   const isSettlingRef = useRef(false);
+  const [suppressExpandFade, setSuppressExpandFade] = useState(false);
+  const restoreLayoutTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null,
+  );
+  const [dropCommitSeq, setDropCommitSeq] = useState(0);
   const [disableLayoutAnim, setDisableLayoutAnim] = useState(false);
   const [scrollLocked, setScrollLocked] = useState(false);
   const dragAccordionRef = useRef<DragAccordionState>({
@@ -450,12 +458,6 @@ export default function ActiveWorkoutScreen() {
   const [keyboardVisible, setKeyboardVisible] = useState(false);
   const [focusedField, setFocusedField] = useState<FocusedFieldCtx | null>(null);
   const [sheetExerciseId, setSheetExerciseId] = useState<string | null>(null);
-  const [restTarget, setRestTarget] = useState<{
-    sessionExerciseId: string;
-    setNumber: number;
-    currentSeconds: number;
-    hasOverride: boolean;
-  } | null>(null);
   const [busy, setBusy] = useState(false);
   const [liveShared, setLiveShared] = useState(false);
   const [liveShareBusy, setLiveShareBusy] = useState(false);
@@ -469,7 +471,6 @@ export default function ActiveWorkoutScreen() {
   const sideSwitchRestTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(
     null,
   );
-  const setRestTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingOptionsActionRef = useRef<(() => void) | null>(null);
   const optionsActionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
     null,
@@ -483,11 +484,11 @@ export default function ActiveWorkoutScreen() {
       if (sideSwitchRestTimeoutRef.current !== null) {
         clearTimeout(sideSwitchRestTimeoutRef.current);
       }
-      if (setRestTimeoutRef.current !== null) {
-        clearTimeout(setRestTimeoutRef.current);
-      }
       if (optionsActionTimerRef.current !== null) {
         clearTimeout(optionsActionTimerRef.current);
+      }
+      if (restoreLayoutTimerRef.current !== null) {
+        clearTimeout(restoreLayoutTimerRef.current);
       }
     };
   }, []);
@@ -585,7 +586,7 @@ export default function ActiveWorkoutScreen() {
             equipment: 'Allgemein',
             defaultLoadMode: ex.loadMode,
             primaryMuscles: ex.primaryMuscles,
-            secondaryMuscles: [],
+            secondaryMuscles: ex.secondaryMuscles,
             gifUrl: ex.gifUrl,
             instructions: [],
           });
@@ -785,6 +786,30 @@ export default function ActiveWorkoutScreen() {
     [reload, session, userId],
   );
 
+  const scrollToExerciseTopAfterToggle = useCallback(
+    (exercises: readonly ActiveExerciseDetail[], targetExerciseId: string) => {
+      const targetIndex = exercises.findIndex((e) => e.id === targetExerciseId);
+      if (targetIndex < 0) return;
+      const measured = Object.values(collapsedHeightRef.current).filter(
+        (h) => Number.isFinite(h) && h > 0,
+      );
+      const avgCollapsed =
+        measured.length > 0
+          ? measured.reduce((sum, h) => sum + h, 0) / measured.length
+          : EXERCISE_COLLAPSED_FALLBACK_HEIGHT;
+      let y = SCREEN_MARGIN;
+      for (let i = 0; i < targetIndex; i += 1) {
+        const prevId = exercises[i]!.id;
+        y += (collapsedHeightRef.current[prevId] ?? avgCollapsed) + spacing.md;
+      }
+      const desiredY = Math.max(0, y - spacing.xs);
+      requestAnimationFrame(() => {
+        scrollRef.current?.scrollTo({ y: desiredY, animated: true });
+      });
+    },
+    [],
+  );
+
   const currentExerciseId = resolveCurrentExerciseId(session?.exercises ?? []);
   const handleSkipTimer = useCallback(async () => {
     if (!userId || !session) return;
@@ -798,13 +823,10 @@ export default function ActiveWorkoutScreen() {
     });
     if (next) {
       setAccordionOverride({ anchor: currentExerciseId, openId: next.exerciseId });
-      const y = slotYRef.current[next.exerciseId];
-      if (y !== undefined) {
-        scrollRef.current?.scrollTo({ y: Math.max(0, y - spacing.sm), animated: true });
-      }
+      scrollToExerciseTopAfterToggle(session.exercises, next.exerciseId);
     }
     await reload();
-  }, [currentExerciseId, reload, session, userId]);
+  }, [currentExerciseId, reload, scrollToExerciseTopAfterToggle, session, userId]);
 
   const handleAdjustTimer = useCallback(
     async (deltaSec: number) => {
@@ -893,32 +915,6 @@ export default function ActiveWorkoutScreen() {
     [reload, userId],
   );
 
-  const handleScrubSetRestOverride = useCallback(
-    (sessionExerciseId: string, setNumber: number, seconds: number) => {
-      if (!userId) return;
-      const snapped = Math.max(0, Math.min(300, Math.round(seconds / 5) * 5));
-      setRestTarget((prev) =>
-        prev &&
-        prev.sessionExerciseId === sessionExerciseId &&
-        prev.setNumber === setNumber
-          ? { ...prev, currentSeconds: snapped, hasOverride: true }
-          : prev,
-      );
-      if (setRestTimeoutRef.current !== null) {
-        clearTimeout(setRestTimeoutRef.current);
-      }
-      setRestTimeoutRef.current = setTimeout(() => {
-        setRestTimeoutRef.current = null;
-        void updateSetBlockTypeOrRest(userId, sessionExerciseId, setNumber, {
-          restSecondsOverride: snapped,
-        })
-          .then(reload)
-          .catch(() => undefined);
-      }, 180);
-    },
-    [reload, userId],
-  );
-
   const openExerciseId = resolveOpenExerciseId(
     currentExerciseId,
     accordionOverride,
@@ -933,14 +929,8 @@ export default function ActiveWorkoutScreen() {
       anchor: currentExerciseId,
       openId: focusExerciseId,
     });
-    const targetY = slotYRef.current[focusExerciseId];
-    if (typeof targetY === 'number') {
-      scrollRef.current?.scrollTo({
-        y: Math.max(0, targetY - 12),
-        animated: true,
-      });
-    }
-  }, [currentExerciseId, focusExerciseId, focusSeq, session]);
+    scrollToExerciseTopAfterToggle(session.exercises, focusExerciseId);
+  }, [currentExerciseId, focusExerciseId, focusSeq, scrollToExerciseTopAfterToggle, session]);
 
   useEffect(() => {
     sessionRef.current = session;
@@ -1140,8 +1130,15 @@ export default function ActiveWorkoutScreen() {
       if (isSettlingRef.current) return;
       const currentSession = sessionRef.current;
       if (!currentSession) return;
+      if (restoreLayoutTimerRef.current !== null) {
+        clearTimeout(restoreLayoutTimerRef.current);
+        restoreLayoutTimerRef.current = null;
+      }
       didHandleDragEndRef.current = false;
+      setSuppressExpandFade(false);
       instantResetSV.set(0);
+      activeDragIdSV.set(exerciseId);
+      setDisableLayoutAnim(false);
       void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(
         () => undefined,
       );
@@ -1168,6 +1165,7 @@ export default function ActiveWorkoutScreen() {
       });
     },
     [
+      activeDragIdSV,
       getDragHeights,
       instantResetSV,
       openExerciseId,
@@ -1187,6 +1185,26 @@ export default function ActiveWorkoutScreen() {
     [scrollDeltaSV, updateDragTargetForTranslation],
   );
 
+  // Flush drag transforms synchronously in the exact same commit batch as the
+  // reordered exercise array so cards never teleport back or double-shift.
+  useLayoutEffect(() => {
+    if (dropCommitSeq === 0) return;
+    instantResetSV.set(1);
+    activeDragIdSV.set(null);
+    scrollDeltaSV.set(0);
+    dragYSV.set(0);
+
+    if (restoreLayoutTimerRef.current !== null) {
+      clearTimeout(restoreLayoutTimerRef.current);
+    }
+    restoreLayoutTimerRef.current = setTimeout(() => {
+      restoreLayoutTimerRef.current = null;
+      instantResetSV.set(0);
+      setSuppressExpandFade(false);
+      setDisableLayoutAnim(false);
+    }, 64);
+  }, [activeDragIdSV, dragYSV, dropCommitSeq, instantResetSV, scrollDeltaSV]);
+
   const commitDragResultAfterSettle = useCallback(
     (reordered: ActiveExerciseDetail[] | null, nextAnchorId: string | null) => {
       const currentSession = sessionRef.current;
@@ -1200,13 +1218,10 @@ export default function ActiveWorkoutScreen() {
       );
       dragAccordionRef.current = nextState;
 
-      // Reset shared transforms synchronously on the exact frame the array reorders
-      // so the settled card and shifted neighbors do not teleport or spring backwards.
-      instantResetSV.set(1);
-      scrollDeltaSV.set(0);
-      dragYSV.set(0);
+      // Suppress FadeIn when restoring the previously open card so it never
+      // flashes white over the card background on drop.
+      setSuppressExpandFade(nextExpandedId !== null);
       setDisableLayoutAnim(true);
-
       if (reordered) {
         setSession((prev) => (prev ? { ...prev, exercises: reordered } : prev));
       }
@@ -1222,11 +1237,7 @@ export default function ActiveWorkoutScreen() {
         anchor: nextAnchorId,
         openId: nextExpandedId,
       });
-
-      requestAnimationFrame(() => {
-        instantResetSV.set(0);
-        setDisableLayoutAnim(false);
-      });
+      setDropCommitSeq((n) => n + 1);
 
       if (reordered && currentSession && userId) {
         void reorderSessionExercises(
@@ -1236,7 +1247,7 @@ export default function ActiveWorkoutScreen() {
         );
       }
     },
-    [dragYSV, instantResetSV, scrollDeltaSV, stopAutoScroll, userId],
+    [stopAutoScroll, userId],
   );
 
   const finishFreshDragVisuals = useCallback(() => {
@@ -1334,12 +1345,20 @@ export default function ActiveWorkoutScreen() {
 
   const toggleExerciseCollapsed = useCallback(
     (exerciseId: string) => {
+      const nextOpenId = openExerciseId === exerciseId ? null : exerciseId;
+      setSuppressExpandFade(false);
       setAccordionOverride({
         anchor: currentExerciseId,
-        openId: openExerciseId === exerciseId ? null : exerciseId,
+        openId: nextOpenId,
       });
+      if (nextOpenId && sessionRef.current) {
+        scrollToExerciseTopAfterToggle(
+          sessionRef.current.exercises,
+          nextOpenId,
+        );
+      }
     },
-    [currentExerciseId, openExerciseId],
+    [currentExerciseId, openExerciseId, scrollToExerciseTopAfterToggle],
   );
 
   const openNoteEditor = useCallback((ex: ActiveExerciseDetail) => {
@@ -1767,28 +1786,7 @@ export default function ActiveWorkoutScreen() {
         </View>
       ) : null}
 
-      {isPendingStart ? (
-        <View
-          style={[
-            styles.pinnedTimerWrap,
-            {
-              backgroundColor: tokens.accent.accentSubtleBg,
-              borderBottomColor: tokens.accent.accentBorder,
-            },
-          ]}
-        >
-          <ActionButton
-            variant="primary"
-            icon={Play}
-            label="Training starten"
-            loading={busy}
-            onPress={() => void handleBeginWorkout()}
-          />
-          <Text style={[styles.caption, { color: tokens.ink, textAlign: 'center' }]}>
-            Die Trainingszeit und Live-Anzeige starten erst nach Druck auf „Start“.
-          </Text>
-        </View>
-      ) : session.timerEndsAtMs && session.timerEndsAtMs > clockMs ? (
+      {!isPendingStart && session.timerEndsAtMs && session.timerEndsAtMs > clockMs ? (
         <Animated.View
           entering={FadeInUp.springify().damping(15).stiffness(240).mass(0.75)}
           exiting={FadeOutUp.duration(160)}
@@ -1910,11 +1908,12 @@ export default function ActiveWorkoutScreen() {
               key={ex.id}
               exerciseId={ex.id}
               index={exIdx}
-              isDragged={isDragging}
               isCollapsed={isCollapsed}
               shiftY={dragVisual.shifts[exIdx] ?? 0}
+              activeDragIdSV={activeDragIdSV}
               dragYSV={dragYSV}
               instantResetSV={instantResetSV}
+              dropCommitSeq={dropCommitSeq}
               disableLayoutAnim={disableLayoutAnim}
               onMeasure={handleMeasureSlot}
             >
@@ -2071,8 +2070,13 @@ export default function ActiveWorkoutScreen() {
 
                 {!isCollapsed ? (
                   <Animated.View
-                    entering={FadeIn.duration(160)}
+                    entering={
+                      suppressExpandFade
+                        ? undefined
+                        : FadeIn.duration(160)
+                    }
                     exiting={FadeOut.duration(120)}
+                    style={styles.exBody}
                   >
                     {/* Active Exercise Note Banner */}
                     {ex.exerciseNote ? (
@@ -2110,7 +2114,18 @@ export default function ActiveWorkoutScreen() {
                       </Pressable>
                     ) : null}
 
-                    {/* Exercise-level unilateral coupling control directly under the name */}
+                    {/* Bilateral ↔ Links & Rechts toggle (revealed options always appear below) */}
+                    <SegmentedSwitch
+                      options={SIDE_OPTIONS}
+                      value={ex.sideMode}
+                      onChange={(mode) =>
+                        void updateSessionExerciseConfig(userId!, ex.id, {
+                          sideMode: mode,
+                        }).then(reload)
+                      }
+                    />
+
+                    {/* Exercise-level unilateral coupling control below the side mode toggle */}
                     {ex.sideMode === 'unilateral_split' ? (
                       <View style={styles.couplingHeaderRow}>
                         <Text style={[styles.caption, { color: tokens.inkMuted }]}>
@@ -2126,17 +2141,6 @@ export default function ActiveWorkoutScreen() {
                         />
                       </View>
                     ) : null}
-
-                    {/* Bilateral ↔ Links & Rechts toggle + bulk copy priors */}
-                    <SegmentedSwitch
-                      options={SIDE_OPTIONS}
-                      value={ex.sideMode}
-                      onChange={(mode) =>
-                        void updateSessionExerciseConfig(userId!, ex.id, {
-                          sideMode: mode,
-                        }).then(reload)
-                      }
-                    />
 
                     {hasOpenPriors ? (
                       <Pressable
@@ -2189,20 +2193,12 @@ export default function ActiveWorkoutScreen() {
                           const left = blockSets.find((s) => s.side === 'left');
                           const right = blockSets.find((s) => s.side === 'right');
                           if (!left || !right) return null;
-                          const restSec = resolveRestSeconds({
-                            setRestOverrideSec:
-                              left.restSecondsOverride ?? right.restSecondsOverride,
-                            exerciseRestSec: ex.restSeconds,
-                            setType: left.setType,
-                            globalDefaults: globalRest,
-                          });
                           return (
                             <SplitSetRow
                               key={`${ex.id}-${setNumber}`}
                               setNumber={setNumber}
                               setType={left.setType}
                               loadMode={ex.loadMode}
-                              resolvedRestSeconds={restSec}
                               hideSetNumber
                               left={left}
                               right={right}
@@ -2214,17 +2210,6 @@ export default function ActiveWorkoutScreen() {
                                   { setType: SET_TYPE_CYCLE[left.setType] },
                                 ).then(reload)
                               }
-                              onPressRestChip={() => {
-                                setRestTarget({
-                                  sessionExerciseId: ex.id,
-                                  setNumber,
-                                  currentSeconds: restSec,
-                                  hasOverride:
-                                    left.restSecondsOverride !== null ||
-                                    right.restSecondsOverride !== null,
-                                });
-                                restSheetRef.current?.present();
-                              }}
                               onCopyPrior={(_, prior) => {
                                 const targetId =
                                   _ === 'left' ? left.id : right.id;
@@ -2263,12 +2248,6 @@ export default function ActiveWorkoutScreen() {
 
                         const single = blockSets[0];
                         if (!single) return null;
-                        const restSec = resolveRestSeconds({
-                          setRestOverrideSec: single.restSecondsOverride,
-                          exerciseRestSec: ex.restSeconds,
-                          setType: single.setType,
-                          globalDefaults: globalRest,
-                        });
                         return (
                           <BilateralSetRow
                             key={single.id}
@@ -2280,7 +2259,6 @@ export default function ActiveWorkoutScreen() {
                             reps={single.reps}
                             isCompleted={single.isCompleted}
                             prior={single.prior}
-                            resolvedRestSeconds={restSec}
                             hideSetNumber
                             onCycleSetType={() =>
                               void updateSetBlockTypeOrRest(
@@ -2290,15 +2268,6 @@ export default function ActiveWorkoutScreen() {
                                 { setType: SET_TYPE_CYCLE[single.setType] },
                               ).then(reload)
                             }
-                            onPressRestChip={() => {
-                              setRestTarget({
-                                sessionExerciseId: ex.id,
-                                setNumber,
-                                currentSeconds: restSec,
-                                hasOverride: single.restSecondsOverride !== null,
-                              });
-                              restSheetRef.current?.present();
-                            }}
                             onCopyPrior={(prior) =>
                               void copyPriorToSet(
                                 userId!,
@@ -2833,53 +2802,6 @@ export default function ActiveWorkoutScreen() {
         ) : null}
       </BottomSheetShell>
 
-      {/* Per-Set Rest Override Bottom Sheet */}
-      <BottomSheetShell ref={restSheetRef} title="Satzpause anpassen">
-        {restTarget ? (
-          <View style={styles.sheetBody}>
-            <Text style={[styles.caption, { color: tokens.inkSecondary }]}>
-              Priorität: Satzwert &gt; Übungswert &gt; Global
-            </Text>
-            <RulerPicker
-              label="Satzpause (0:00 – 5:00)"
-              value={restTarget.currentSeconds}
-              min={0}
-              max={300}
-              step={5}
-              majorTickEvery={6}
-              formatValue={formatRestDuration}
-              formatTickLabel={formatRestDuration}
-              onChange={(next) =>
-                handleScrubSetRestOverride(
-                  restTarget.sessionExerciseId,
-                  restTarget.setNumber,
-                  next,
-                )
-              }
-            />
-            {restTarget.hasOverride ? (
-              <ActionButton
-                variant="secondary"
-                label="Auf Standard zurücksetzen"
-                onPress={() => {
-                  if (setRestTimeoutRef.current !== null) {
-                    clearTimeout(setRestTimeoutRef.current);
-                    setRestTimeoutRef.current = null;
-                  }
-                  restSheetRef.current?.dismiss();
-                  void updateSetBlockTypeOrRest(
-                    userId!,
-                    restTarget.sessionExerciseId,
-                    restTarget.setNumber,
-                    { restSecondsOverride: null },
-                  ).then(reload);
-                }}
-              />
-            ) : null}
-          </View>
-        ) : null}
-      </BottomSheetShell>
-
       <ExerciseDetailSheet
         ref={detailSheetRef}
         exercise={detailExercise}
@@ -3084,6 +3006,10 @@ const styles = StyleSheet.create({
   },
   exCard: {
     gap: spacing.xs,
+  },
+  exBody: {
+    gap: spacing.sm,
+    paddingTop: spacing.xs,
   },
   exHeader: {
     flexDirection: 'row',

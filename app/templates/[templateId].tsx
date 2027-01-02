@@ -432,6 +432,16 @@ export default function TemplateEditorScreen() {
               {isExpanded ? (
               <>
 
+              <SegmentedSwitch
+                options={SIDE_OPTIONS}
+                value={ex.defaultSideMode}
+                onChange={(mode) =>
+                  void updateTemplateExerciseConfig(userId!, ex.id, {
+                    defaultSideMode: mode,
+                  }).then(reload)
+                }
+              />
+
               {ex.defaultSideMode === 'unilateral_split' ? (
                 <View style={styles.couplingHeaderRow}>
                   <Text style={[styles.caption, { color: tokens.inkMuted }]}>
@@ -449,16 +459,6 @@ export default function TemplateEditorScreen() {
                   />
                 </View>
               ) : null}
-
-              <SegmentedSwitch
-                options={SIDE_OPTIONS}
-                value={ex.defaultSideMode}
-                onChange={(mode) =>
-                  void updateTemplateExerciseConfig(userId!, ex.id, {
-                    defaultSideMode: mode,
-                  }).then(reload)
-                }
-              />
 
               <LoadModeSelector
                 label="Lastmodus"

@@ -201,13 +201,17 @@ export function WorkoutShareCard({
         </View>
       ) : null}
 
-      {summary.primaryMuscles.length > 0 ? (
+      {summary.primaryMuscles.length > 0 ||
+      summary.secondaryMuscles.length > 0 ? (
         <View style={[styles.heatmapWrap, { borderTopColor: tokens.hairline }]}>
           <MuscleHeatmap
             primaryMuscles={summary.primaryMuscles}
+            secondaryMuscles={summary.secondaryMuscles}
+            muscleIntensities={summary.muscleIntensities}
             compact
             size="sm"
             showSideLabels
+            showIntensityScale
             showLegend={false}
             showLists={false}
           />

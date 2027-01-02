@@ -21,12 +21,10 @@ import {
   BottomSheetShell,
   BottomSheetTextInput,
   HairlineCard,
-  MuscleChip,
   MuscleHeatmap,
   StatusBanner,
   type BottomSheetModalHandle as BottomSheetModal,
 } from '@/components/ui';
-import { MUSCLE_LABELS_DE } from '@/domain/muscles';
 import { formatRestDuration } from '@/domain/workouts/prAndVolume';
 import { useAuth } from '@/features/auth/AuthProvider';
 import {
@@ -52,6 +50,13 @@ function formatExerciseCount(count: number): string {
   return count === 1 ? '1 Übung' : `${count} Übungen`;
 }
 
+function formatTimelineDate(logicalDate: string): string {
+  const parts = logicalDate.split('-');
+  if (parts.length !== 3) return logicalDate;
+  const [, month, day] = parts;
+  return `${day}.${month}.`;
+}
+
 export default function WorkoutTabScreen() {
   const { tokens } = useTheme();
   const { userId } = useAuth();
@@ -73,7 +78,7 @@ export default function WorkoutTabScreen() {
       const [active, tpls, recent] = await Promise.all([
         getActiveSession(userId),
         listTemplates(userId),
-        listRecentCompletedSessions(userId, 10),
+        listRecentCompletedSessions(userId, 20),
       ]);
       setActiveSession(active);
       setTemplates(tpls);
@@ -284,13 +289,6 @@ export default function WorkoutTabScreen() {
                         <Text style={[styles.monoMeta, { color: tokens.inkMuted }]}>
                           {formatExerciseCount(tpl.exerciseCount)}
                         </Text>
-                        {tpl.muscleTags.length > 0 ? (
-                          <View style={styles.tagRow}>
-                            {tpl.muscleTags.map((m) => (
-                              <MuscleChip key={m} label={MUSCLE_LABELS_DE[m]} />
-                            ))}
-                          </View>
-                        ) : null}
                       </Pressable>
 
                       {hasMuscles ? (
@@ -340,7 +338,7 @@ export default function WorkoutTabScreen() {
           )}
         </View>
 
-        {/* Recent completed sessions */}
+        {/* Recent completed sessions — horizontal scrollable timeline */}
         <View style={styles.section}>
           <Text style={[styles.sectionTitle, { color: tokens.inkBlack }]}>
             Letzte Trainings
@@ -350,70 +348,145 @@ export default function WorkoutTabScreen() {
               Noch keine abgeschlossenen Einheiten.
             </Text>
           ) : (
-            <View
-              style={[
-                styles.hairlineList,
-                { borderTopColor: tokens.hairline },
-              ]}
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              style={styles.timelineScroll}
+              contentContainerStyle={styles.timelineContent}
             >
-              {recentSessions.map((s) => (
-                <Pressable
-                  key={s.id}
-                  accessibilityRole="button"
-                  onPress={() => router.push(`/workout/summary/${s.id}`)}
-                  style={({ pressed }) => [
-                    styles.historyRow,
-                    {
-                      borderBottomColor: tokens.hairline,
-                      opacity: pressed ? 0.75 : 1,
-                    },
-                  ]}
-                >
-                  <View style={styles.historyMain}>
-                    <View style={styles.historyTitleRow}>
-                      <Text style={[styles.rowTitle, { color: tokens.ink }]}>
-                        {s.title}
-                      </Text>
-                      {s.autoFinished ? (
-                        <View
-                          style={[
-                            styles.autoBadge,
-                            {
-                              backgroundColor: tokens.semantic.warning.subtleBg,
-                              borderColor: tokens.semantic.warning.border,
-                            },
-                          ]}
+              {recentSessions.map((s, idx) => {
+                const isFirst = idx === 0;
+                const isLast = idx === recentSessions.length - 1;
+                return (
+                  <Pressable
+                    key={s.id}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${s.title} vom ${s.logicalDate} öffnen`}
+                    onPress={() => router.push(`/workout/summary/${s.id}`)}
+                    style={({ pressed }) => [
+                      styles.timelineItem,
+                      { opacity: pressed ? 0.78 : 1 },
+                    ]}
+                  >
+                    <View style={styles.timelineAxisRow}>
+                      <View
+                        style={[
+                          styles.timelineLine,
+                          {
+                            backgroundColor: isFirst
+                              ? 'transparent'
+                              : tokens.hairlineStrong,
+                          },
+                        ]}
+                      />
+                      <View
+                        style={[
+                          styles.timelineDot,
+                          {
+                            backgroundColor: isFirst
+                              ? tokens.accent.accentFill
+                              : tokens.card,
+                            borderColor: isFirst
+                              ? tokens.accent.accentBorder
+                              : tokens.hairlineStrong,
+                          },
+                        ]}
+                      />
+                      <View
+                        style={[
+                          styles.timelineLine,
+                          {
+                            backgroundColor: isLast
+                              ? 'transparent'
+                              : tokens.hairlineStrong,
+                          },
+                        ]}
+                      />
+                    </View>
+
+                    <Text
+                      style={[
+                        styles.timelineDate,
+                        {
+                          color: isFirst
+                            ? tokens.accent.accentText
+                            : tokens.inkMuted,
+                        },
+                      ]}
+                      numberOfLines={1}
+                    >
+                      {formatTimelineDate(s.logicalDate)}
+                    </Text>
+
+                    <View
+                      style={[
+                        styles.timelineCard,
+                        {
+                          backgroundColor: tokens.card,
+                          borderColor: isFirst
+                            ? tokens.accent.accentBorder
+                            : tokens.hairline,
+                        },
+                      ]}
+                    >
+                      <View style={styles.historyTitleRow}>
+                        <Text
+                          style={[styles.rowTitle, { color: tokens.ink }]}
+                          numberOfLines={1}
                         >
-                          <Text
+                          {s.title}
+                        </Text>
+                        {s.autoFinished ? (
+                          <View
                             style={[
-                              styles.autoBadgeText,
-                              { color: tokens.semantic.warning.fg },
+                              styles.autoBadge,
+                              {
+                                backgroundColor:
+                                  tokens.semantic.warning.subtleBg,
+                                borderColor: tokens.semantic.warning.border,
+                              },
                             ]}
                           >
-                            Auto-Ende
-                          </Text>
-                        </View>
-                      ) : null}
+                            <Text
+                              style={[
+                                styles.autoBadgeText,
+                                { color: tokens.semantic.warning.fg },
+                              ]}
+                            >
+                              Auto-Ende
+                            </Text>
+                          </View>
+                        ) : null}
+                      </View>
+                      <Text
+                        style={[styles.monoVol, { color: tokens.inkBlack }]}
+                        numberOfLines={1}
+                      >
+                        {String(s.totalVolumeKg).replace('.', ',')} kg
+                      </Text>
+                      <View style={styles.historyMeta}>
+                        <Clock
+                          size={12}
+                          strokeWidth={1.75}
+                          color={tokens.inkMuted}
+                        />
+                        <Text
+                          style={[styles.monoMeta, { color: tokens.inkMuted }]}
+                        >
+                          {formatRestDuration(s.durationSec)}
+                        </Text>
+                        <Text
+                          style={[styles.monoMeta, { color: tokens.inkMuted }]}
+                          numberOfLines={1}
+                        >
+                          · {formatExerciseCount(s.exerciseCount)}
+                        </Text>
+                      </View>
                     </View>
-                    <View style={styles.historyMeta}>
-                      <Text style={[styles.monoMeta, { color: tokens.inkMuted }]}>
-                        {s.logicalDate}
-                      </Text>
-                      <Clock size={12} strokeWidth={1.75} color={tokens.inkMuted} />
-                      <Text style={[styles.monoMeta, { color: tokens.inkMuted }]}>
-                        {formatRestDuration(s.durationSec)}
-                      </Text>
-                      <Text style={[styles.monoMeta, { color: tokens.inkMuted }]}>
-                        {formatExerciseCount(s.exerciseCount)}
-                      </Text>
-                    </View>
-                  </View>
-                  <Text style={[styles.monoVol, { color: tokens.ink }]}>
-                    {String(s.totalVolumeKg).replace('.', ',')} kg
-                  </Text>
-                </Pressable>
-              ))}
-            </View>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
           )}
         </View>
       </ScrollView>
@@ -507,12 +580,6 @@ const styles = StyleSheet.create({
     minHeight: MIN_TOUCH_TARGET,
     justifyContent: 'center',
   },
-  tagRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 4,
-    marginTop: 2,
-  },
   playBtn: {
     width: MIN_TOUCH_TARGET,
     height: MIN_TOUCH_TARGET,
@@ -536,21 +603,47 @@ const styles = StyleSheet.create({
   emptyText: {
     ...typography.bodySm,
   },
-  hairlineList: {
-    borderTopWidth: StyleSheet.hairlineWidth,
+  timelineScroll: {
+    marginHorizontal: -SCREEN_MARGIN,
   },
-  historyRow: {
-    minHeight: 56,
+  timelineContent: {
+    paddingHorizontal: SCREEN_MARGIN,
+    paddingTop: spacing.xxs,
+    paddingBottom: spacing.xs,
+  },
+  timelineItem: {
+    width: 196,
+    alignItems: 'stretch',
+    paddingRight: spacing.xs,
+  },
+  timelineAxisRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: spacing.sm,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    paddingVertical: spacing.xs,
+    height: 16,
+    marginHorizontal: -spacing.xs / 2,
   },
-  historyMain: {
+  timelineLine: {
     flex: 1,
-    gap: 3,
+    height: 1.5,
+  },
+  timelineDot: {
+    width: 10,
+    height: 10,
+    borderRadius: radii.full,
+    borderWidth: 2,
+    marginHorizontal: 2,
+  },
+  timelineDate: {
+    ...typography.monoCaption,
+    textAlign: 'center',
+    marginTop: 4,
+    marginBottom: spacing.xs,
+  },
+  timelineCard: {
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: radii.md,
+    padding: spacing.sm,
+    gap: 6,
   },
   historyTitleRow: {
     flexDirection: 'row',

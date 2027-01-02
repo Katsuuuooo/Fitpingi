@@ -1,5 +1,5 @@
 import * as Haptics from 'expo-haptics';
-import { Check, Clock } from 'lucide-react-native';
+import { Check } from 'lucide-react-native';
 import React, { useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import Animated, {
@@ -13,12 +13,12 @@ import { BOUNCY_SPRING } from '@/theme/motion';
 
 import type { LoadMode, SetType } from '@/db/schema';
 import type { SplitEditableField, SplitSide } from '@/domain/workouts/couplingState';
-import { formatRestDuration, type DetectedPr } from '@/domain/workouts/prAndVolume';
+import type { DetectedPr } from '@/domain/workouts/prAndVolume';
 import {
   formatPriorCompact,
   type PriorSetMatch,
 } from '@/domain/workouts/priorMatching';
-import { MIN_TOUCH_TARGET, radii, spacing } from '@/theme/tokens';
+import { MIN_TOUCH_TARGET, radii } from '@/theme/tokens';
 import { useTheme } from '@/theme/ThemeProvider';
 import { typography } from '@/theme/typography';
 
@@ -37,12 +37,12 @@ export interface SplitSetRowProps {
   setNumber: number;
   setType: SetType;
   loadMode: LoadMode;
-  resolvedRestSeconds: number;
+  resolvedRestSeconds?: number;
   hideSetNumber?: boolean;
   left: SplitSideData;
   right: SplitSideData;
   onCycleSetType: () => void;
-  onPressRestChip: () => void;
+  onPressRestChip?: () => void;
   onCopyPrior: (side: SplitSide, prior: PriorSetMatch) => void;
   onChangeField: (
     setId: string,
@@ -479,19 +479,16 @@ export function SplitSetRow({
   setNumber,
   setType,
   loadMode,
-  resolvedRestSeconds,
   hideSetNumber = false,
   left,
   right,
   onCycleSetType,
-  onPressRestChip,
   onCopyPrior,
   onChangeField,
   onToggleSide,
   onFocusField,
 }: SplitSetRowProps) {
   const { tokens } = useTheme();
-  const bothDone = left.isCompleted && right.isCompleted;
 
   return (
     <View
@@ -531,32 +528,6 @@ export function SplitSetRow({
         onToggleSide={onToggleSide}
         onFocusField={onFocusField}
       />
-
-      <View style={styles.metaRow}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`Satzpause ${formatRestDuration(resolvedRestSeconds)} ändern`}
-          onPress={onPressRestChip}
-          style={({ pressed }) => [
-            styles.restInline,
-            { opacity: pressed ? 0.75 : 1 },
-          ]}
-        >
-          <Clock
-            size={12}
-            strokeWidth={1.75}
-            color={bothDone ? tokens.ink : tokens.inkMuted}
-          />
-          <Text
-            style={[
-              styles.restText,
-              { color: bothDone ? tokens.ink : tokens.inkMuted },
-            ]}
-          >
-            {formatRestDuration(resolvedRestSeconds)}
-          </Text>
-        </Pressable>
-      </View>
     </View>
   );
 }
@@ -567,8 +538,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 4,
     paddingHorizontal: 4,
-    paddingBottom: 6,
-    paddingTop: 2,
+    paddingBottom: 8,
+    paddingTop: 4,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
   headerText: {
@@ -577,15 +548,15 @@ const styles = StyleSheet.create({
   },
   wrapper: {
     borderTopWidth: StyleSheet.hairlineWidth,
-    paddingVertical: 6,
-    gap: 4,
+    paddingVertical: 10,
+    gap: 8,
   },
   subRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
     paddingHorizontal: 4,
-    paddingVertical: 2,
+    paddingVertical: 3,
     borderRadius: radii.xs,
   },
   colSet: {
@@ -660,20 +631,5 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  metaRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-    paddingLeft: 8,
-  },
-  restInline: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    minHeight: 24,
-  },
-  restText: {
-    ...typography.monoCaption,
   },
 });

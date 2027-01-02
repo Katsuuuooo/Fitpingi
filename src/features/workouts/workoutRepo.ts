@@ -40,6 +40,9 @@ import {
   type ResolvedExerciseNote,
 } from '@/domain/workouts/exerciseNotes';
 import {
+  computeWorkoutMuscleHeatmap,
+} from '@/domain/workouts/muscleHeatmap';
+import {
   calculateExerciseVolumeKg,
   evaluateSessionExercisePrs,
   type DetectedPr,
@@ -86,6 +89,7 @@ export interface ActiveExerciseDetail {
   customExerciseId: string | null;
   exerciseNameSnapshot: string;
   primaryMuscles: MuscleGroup15[];
+  secondaryMuscles: MuscleGroup15[];
   gifUrl: string | null;
   sortOrder: number;
   loadMode: LoadMode;
@@ -138,6 +142,8 @@ export interface SessionSummaryDetail extends RecentSessionSummary {
     prs: DetectedPr[];
   }[];
   primaryMuscles: MuscleGroup15[];
+  secondaryMuscles: MuscleGroup15[];
+  muscleIntensities: Partial<Record<MuscleGroup15, number>>;
   totalPrCount: number;
 }
 
@@ -496,13 +502,18 @@ async function hydrateSessionDetail(
 
   const catMetaByCat = new Map<
     string,
-    { muscles: MuscleGroup15[]; gifUrl: string | null }
+    {
+      muscles: MuscleGroup15[];
+      secondaryMuscles: MuscleGroup15[];
+      gifUrl: string | null;
+    }
   >();
   if (catalogIds.length > 0) {
     const rows = await db
       .select({
         id: exerciseCatalog.id,
         primaryMusclesJson: exerciseCatalog.primaryMusclesJson,
+        secondaryMusclesJson: exerciseCatalog.secondaryMusclesJson,
         gifUrl: exerciseCatalog.gifUrl,
       })
       .from(exerciseCatalog)
@@ -510,22 +521,30 @@ async function hydrateSessionDetail(
     for (const r of rows) {
       catMetaByCat.set(r.id, {
         muscles: parseMuscles(r.primaryMusclesJson),
+        secondaryMuscles: parseMuscles(r.secondaryMusclesJson),
         gifUrl: r.gifUrl ?? null,
       });
     }
   }
 
-  const musclesByCustom = new Map<string, MuscleGroup15[]>();
+  const musclesByCustom = new Map<
+    string,
+    { primary: MuscleGroup15[]; secondary: MuscleGroup15[] }
+  >();
   if (customIds.length > 0) {
     const rows = await db
       .select({
         id: customExercises.id,
         primaryMusclesJson: customExercises.primaryMusclesJson,
+        secondaryMusclesJson: customExercises.secondaryMusclesJson,
       })
       .from(customExercises)
       .where(inArray(customExercises.id, Array.from(new Set(customIds))));
     for (const r of rows) {
-      musclesByCustom.set(r.id, parseMuscles(r.primaryMusclesJson));
+      musclesByCustom.set(r.id, {
+        primary: parseMuscles(r.primaryMusclesJson),
+        secondary: parseMuscles(r.secondaryMusclesJson),
+      });
     }
   }
 
@@ -591,12 +610,18 @@ async function hydrateSessionDetail(
       e.exerciseSource === 'catalog' && e.catalogExerciseId
         ? catMetaByCat.get(e.catalogExerciseId)
         : undefined;
+    const customMeta =
+      e.exerciseSource !== 'catalog' && e.customExerciseId
+        ? musclesByCustom.get(e.customExerciseId)
+        : undefined;
     const primaryMuscles =
       e.exerciseSource === 'catalog' && e.catalogExerciseId
         ? catMeta?.muscles ?? []
-        : e.customExerciseId
-          ? musclesByCustom.get(e.customExerciseId) ?? []
-          : [];
+        : customMeta?.primary ?? [];
+    const secondaryMuscles =
+      e.exerciseSource === 'catalog' && e.catalogExerciseId
+        ? catMeta?.secondaryMuscles ?? []
+        : customMeta?.secondary ?? [];
 
     const noteKey = buildExerciseNoteKey(
       e.exerciseSource,
@@ -617,6 +642,7 @@ async function hydrateSessionDetail(
       customExerciseId: e.customExerciseId ?? null,
       exerciseNameSnapshot: e.exerciseNameSnapshot,
       primaryMuscles,
+      secondaryMuscles,
       gifUrl: catMeta?.gifUrl ?? null,
       sortOrder: e.sortOrder,
       loadMode: e.loadMode,
@@ -751,12 +777,7 @@ export async function getSessionSummary(
     };
   });
 
-  const primaryMuscleSet = new Set<MuscleGroup15>();
-  for (const ex of detail.exercises) {
-    for (const m of ex.primaryMuscles) {
-      primaryMuscleSet.add(m);
-    }
-  }
+  const heatmap = computeWorkoutMuscleHeatmap(detail.exercises);
 
   return {
     id: detail.id,
@@ -768,7 +789,9 @@ export async function getSessionSummary(
     exerciseCount: exercises.length,
     totalVolumeKg: Math.round(totalVolumeKg * 100) / 100,
     exercises,
-    primaryMuscles: Array.from(primaryMuscleSet),
+    primaryMuscles: heatmap.primaryMuscles,
+    secondaryMuscles: heatmap.secondaryMuscles,
+    muscleIntensities: heatmap.muscleIntensities,
     totalPrCount,
     autoFinished: isSessionAutoFinished(detail.id),
   };

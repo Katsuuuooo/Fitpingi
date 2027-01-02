@@ -1,5 +1,5 @@
 import * as Haptics from 'expo-haptics';
-import { Check, Clock } from 'lucide-react-native';
+import { Check } from 'lucide-react-native';
 import React, { useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import Animated, {
@@ -13,12 +13,12 @@ import { BOUNCY_SPRING } from '@/theme/motion';
 
 import type { LoadMode, SetType } from '@/db/schema';
 import type { SplitEditableField } from '@/domain/workouts/couplingState';
-import { formatRestDuration, type DetectedPr } from '@/domain/workouts/prAndVolume';
+import type { DetectedPr } from '@/domain/workouts/prAndVolume';
 import {
   formatPriorCompact,
   type PriorSetMatch,
 } from '@/domain/workouts/priorMatching';
-import { MIN_TOUCH_TARGET, radii, spacing } from '@/theme/tokens';
+import { MIN_TOUCH_TARGET, radii } from '@/theme/tokens';
 import { useTheme } from '@/theme/ThemeProvider';
 import { typography } from '@/theme/typography';
 
@@ -34,10 +34,10 @@ export interface BilateralSetRowProps {
   isCompleted: boolean;
   prior: PriorSetMatch | null;
   prs?: DetectedPr[];
-  resolvedRestSeconds: number;
+  resolvedRestSeconds?: number;
   hideSetNumber?: boolean;
   onCycleSetType: () => void;
-  onPressRestChip: () => void;
+  onPressRestChip?: () => void;
   onCopyPrior: (prior: PriorSetMatch) => void;
   onChangeField: (field: SplitEditableField, value: number | null) => void;
   onToggleComplete: (nextCompleted: boolean) => void;
@@ -141,10 +141,8 @@ export function BilateralSetRow({
   reps,
   isCompleted,
   prior,
-  resolvedRestSeconds,
   hideSetNumber = false,
   onCycleSetType,
-  onPressRestChip,
   onCopyPrior,
   onChangeField,
   onToggleComplete,
@@ -373,32 +371,6 @@ export function BilateralSetRow({
           </Pressable>
         </Animated.View>
       </View>
-
-      <View style={styles.metaRow}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`Satzpause ${formatRestDuration(resolvedRestSeconds)} ändern`}
-          onPress={onPressRestChip}
-          style={({ pressed }) => [
-            styles.restInline,
-            { opacity: pressed ? 0.75 : 1 },
-          ]}
-        >
-          <Clock
-            size={12}
-            strokeWidth={1.75}
-            color={isCompleted ? tokens.ink : tokens.inkMuted}
-          />
-          <Text
-            style={[
-              styles.restText,
-              { color: isCompleted ? tokens.ink : tokens.inkMuted },
-            ]}
-          >
-            {formatRestDuration(resolvedRestSeconds)}
-          </Text>
-        </Pressable>
-      </View>
     </View>
   );
 }
@@ -409,8 +381,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
     paddingHorizontal: 4,
-    paddingBottom: 6,
-    paddingTop: 2,
+    paddingBottom: 8,
+    paddingTop: 4,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
   headerText: {
@@ -419,9 +391,8 @@ const styles = StyleSheet.create({
   },
   wrapper: {
     borderTopWidth: StyleSheet.hairlineWidth,
-    paddingVertical: 6,
+    paddingVertical: 10,
     paddingHorizontal: 4,
-    gap: 2,
     borderRadius: radii.xs,
   },
   row: {
@@ -479,21 +450,5 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  metaRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flexWrap: 'wrap',
-    gap: spacing.xs,
-    paddingLeft: 4,
-  },
-  restInline: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    minHeight: 24,
-  },
-  restText: {
-    ...typography.monoCaption,
   },
 });
