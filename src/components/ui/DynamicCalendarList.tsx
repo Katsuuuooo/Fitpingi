@@ -1,5 +1,5 @@
 import * as Haptics from 'expo-haptics';
-import { GripVertical } from 'lucide-react-native';
+import { GripVertical, Moon } from 'lucide-react-native';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
@@ -84,6 +84,10 @@ export function formatDayMonthLinesDe(iso: string): {
   };
 }
 
+function isSpontaneousRestStatus(status: ScheduledDayStatus): boolean {
+  return status === 'manual_rest' || status === 'skipped';
+}
+
 function getDayTitle(day: ResolvedScheduleDay): string {
   if (day.slotType === 'workout') {
     return day.templateName ?? 'Training';
@@ -94,7 +98,7 @@ function getDayTitle(day: ResolvedScheduleDay): string {
     manual_rest: 'Spontaner Rest Day',
     auto_shifted: 'Verschoben',
     missed: 'Verpasst',
-    skipped: 'Übersprungen',
+    skipped: 'Spontaner Rest Day',
   };
   return labels[day.status] ?? 'Nicht geplant';
 }
@@ -194,6 +198,7 @@ function DynamicCalendarRow({
 
   const { weekday, dayLine, monthLine } = formatDayMonthLinesDe(day.date);
   const label = getDayTitle(day);
+  const isSpontaneous = isSpontaneousRestStatus(day.status);
 
   return (
     <Animated.View onLayout={handleLayout} style={animatedStyle}>
@@ -203,13 +208,19 @@ function DynamicCalendarRow({
           {
             backgroundColor: isDragged
               ? tokens.card
-              : isToday
-                ? tokens.accent.accentSubtleBg
-                : tokens.inset,
-            borderColor: isDragged || isToday
+              : isSpontaneous
+                ? tokens.semantic.warning.subtleBg
+                : isToday
+                  ? tokens.accent.accentSubtleBg
+                  : tokens.inset,
+            borderColor: isDragged
               ? tokens.accent.accentBorder
-              : tokens.hairline,
-            borderWidth: isDragged ? 1.5 : StyleSheet.hairlineWidth,
+              : isSpontaneous
+                ? tokens.semantic.warning.border
+                : isToday
+                  ? tokens.accent.accentBorder
+                  : tokens.hairline,
+            borderWidth: isDragged ? 1.5 : isSpontaneous ? 1 : StyleSheet.hairlineWidth,
             opacity: isDragged ? 0.96 : 1,
           },
         ]}
@@ -219,7 +230,11 @@ function DynamicCalendarRow({
             style={[
               styles.dateDayLine,
               {
-                color: isToday ? tokens.accent.accentText : tokens.inkBlack,
+                color: isSpontaneous
+                  ? tokens.semantic.warning.fg
+                  : isToday
+                    ? tokens.accent.accentText
+                    : tokens.inkBlack,
               },
             ]}
           >
@@ -229,7 +244,11 @@ function DynamicCalendarRow({
             style={[
               styles.dateMonthLine,
               {
-                color: isToday ? tokens.accent.accentText : tokens.inkSecondary,
+                color: isSpontaneous
+                  ? tokens.semantic.warning.fg
+                  : isToday
+                    ? tokens.accent.accentText
+                    : tokens.inkSecondary,
               },
             ]}
           >
@@ -240,24 +259,66 @@ function DynamicCalendarRow({
         <View
           style={[
             styles.dateDivider,
-            { backgroundColor: tokens.hairlineStrong },
+            {
+              backgroundColor: isSpontaneous
+                ? tokens.semantic.warning.border
+                : tokens.hairlineStrong,
+            },
           ]}
         />
 
         <View style={styles.infoCol}>
+          <View style={styles.weekdayRow}>
+            <Text
+              style={[
+                styles.weekdayText,
+                {
+                  color: isSpontaneous
+                    ? tokens.semantic.warning.fg
+                    : isToday
+                      ? tokens.accent.accentText
+                      : tokens.inkSecondary,
+                },
+              ]}
+              numberOfLines={1}
+            >
+              {weekday}
+            </Text>
+            {isSpontaneous ? (
+              <View
+                style={[
+                  styles.spontaneousBadge,
+                  {
+                    backgroundColor: tokens.card,
+                    borderColor: tokens.semantic.warning.border,
+                  },
+                ]}
+              >
+                <Moon
+                  size={10}
+                  strokeWidth={2}
+                  color={tokens.semantic.warning.fg}
+                />
+                <Text
+                  style={[
+                    styles.spontaneousBadgeText,
+                    { color: tokens.semantic.warning.fg },
+                  ]}
+                >
+                  {day.status === 'skipped' ? 'Übersprungen' : '+1 Tag'}
+                </Text>
+              </View>
+            ) : null}
+          </View>
           <Text
             style={[
-              styles.weekdayText,
+              styles.workoutTitle,
               {
-                color: isToday ? tokens.accent.accentText : tokens.inkSecondary,
+                color: isSpontaneous
+                  ? tokens.semantic.warning.fg
+                  : tokens.inkBlack,
               },
             ]}
-            numberOfLines={1}
-          >
-            {weekday}
-          </Text>
-          <Text
-            style={[styles.workoutTitle, { color: tokens.inkBlack }]}
             numberOfLines={1}
           >
             {label}
@@ -576,8 +637,27 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 2,
   },
+  weekdayRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
   weekdayText: {
     ...typography.caption,
+  },
+  spontaneousBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+    borderRadius: radii.full,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  spontaneousBadgeText: {
+    ...typography.monoCaption,
+    fontSize: 10,
+    lineHeight: 13,
   },
   workoutTitle: {
     ...typography.label,

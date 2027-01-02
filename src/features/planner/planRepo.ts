@@ -987,7 +987,9 @@ export async function shiftCycleByDays(
 
   const overrideId = generateId();
   const shiftBatchId = generateId();
-  const overrideType = shiftDays < 0 ? 'pull_forward' : 'manual_shift';
+  // Always use `pull_forward` so both -1 and +1 perform a gapless cycle
+  // rotation (Option A), keeping `manual_shift` strictly for spontaneous rest days.
+  const overrideType = 'pull_forward';
 
   await runInTransaction(async () => {
     await db.insert(planOverrides).values({
@@ -1039,4 +1041,118 @@ export async function shiftCycleByDays(
   triggerBackgroundSync(userId);
   reschedulePreworkoutInBackground(userId);
   return overrideId;
+}
+
+/**
+ * Reverts active spontaneous rest day overrides (`skipped` or `manual_shift`
+ * gap with `shiftDays === 1`) on `logicalDate`.
+ *
+ * Optionally returns the restored planned slot info so a completed session
+ * can be linked back to that cycle slot if it matches the template.
+ */
+export async function revertSpontaneousRestDayForDate(
+  userId: string,
+  logicalDate: string,
+  nowMs: number = Date.now(),
+  options?: {
+    skipSync?: boolean;
+  },
+): Promise<{
+  revertedCount: number;
+  restoredSlot: {
+    revisionId: string | null;
+    slotIndex: number | null;
+    templateId: string | null;
+  } | null;
+}> {
+  if (!isValidIsoDate(logicalDate)) {
+    return { revertedCount: 0, restoredSlot: null };
+  }
+
+  const active = await getActivePlanContext(userId, logicalDate);
+  if (!active) {
+    return { revertedCount: 0, restoredSlot: null };
+  }
+
+  const toRevertIds = active.context.overrides
+    .filter(
+      (o) =>
+        o.deletedAt == null &&
+        o.revertedAt == null &&
+        o.logicalDate === logicalDate &&
+        (o.overrideType === 'skipped' ||
+          (o.overrideType === 'manual_shift' &&
+            (o.originDate ?? o.logicalDate) === logicalDate &&
+            (o.shiftDays ?? 0) === 1)),
+    )
+    .map((o) => o.id);
+
+  if (toRevertIds.length === 0) {
+    return { revertedCount: 0, restoredSlot: null };
+  }
+
+  const rowsToRevert = await db
+    .select()
+    .from(planOverrides)
+    .where(
+      and(
+        eq(planOverrides.userId, userId),
+        inArray(planOverrides.id, toRevertIds),
+      ),
+    );
+
+  if (rowsToRevert.length === 0) {
+    return { revertedCount: 0, restoredSlot: null };
+  }
+
+  await runInTransaction(async () => {
+    for (const row of rowsToRevert) {
+      const updatedAt = nextMonotonicUpdatedAt(row.updatedAt, nowMs);
+      await db
+        .update(planOverrides)
+        .set({ revertedAt: nowMs, updatedAt })
+        .where(
+          and(
+            eq(planOverrides.id, row.id),
+            eq(planOverrides.userId, userId),
+          ),
+        );
+      await enqueueOutboxItem(db, {
+        userId,
+        tableName: 'plan_overrides',
+        recordId: row.id,
+        operation: 'upsert',
+        structural: true,
+        nowMs: updatedAt,
+        row: planOverrideToRow(row, {
+          reverted_at: nowMs,
+          updated_at: updatedAt,
+        }),
+      });
+    }
+  });
+
+  const revertedSet = new Set(rowsToRevert.map((r) => r.id));
+  const nextContext: PlannerContext = {
+    ...active.context,
+    overrides: active.context.overrides.filter((o) => !revertedSet.has(o.id)),
+  };
+  const restoredDay = resolveScheduledDay(logicalDate, nextContext, logicalDate);
+
+  if (!options?.skipSync) {
+    triggerBackgroundSync(userId);
+    reschedulePreworkoutInBackground(userId);
+  }
+
+  return {
+    revertedCount: rowsToRevert.length,
+    restoredSlot:
+      restoredDay.slotType === 'workout'
+        ? {
+            revisionId: restoredDay.sourceRevisionId ?? restoredDay.revisionId,
+            slotIndex: restoredDay.slotIndex,
+            templateId: restoredDay.templateId,
+          }
+        : null,
+  };
 }

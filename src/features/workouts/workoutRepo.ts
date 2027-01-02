@@ -2351,6 +2351,9 @@ export async function completeSession(
   const completedAtMs = options.completedAtOverrideMs ?? nowMs;
   let completedExerciseKeys: string[] = [];
   let completedTitle = 'Training';
+  let completedLogicalDate: string | null = null;
+  let completedTemplateId: string | null = null;
+  let isPlanUnlinked = false;
 
   await runInTransaction(async () => {
     const rows = await db
@@ -2369,6 +2372,10 @@ export async function completeSession(
     }
     const session = rows[0];
     completedTitle = session.title;
+    completedLogicalDate = session.logicalDate;
+    completedTemplateId = session.templateId;
+    isPlanUnlinked =
+      session.planRevisionId === null && session.planSlotIndex === null;
 
     const sessionExRefs = await db
       .select({
@@ -2644,6 +2651,71 @@ export async function completeSession(
     void import('./restTimerService')
       .then((mod) => mod.sendAutoFinishedWorkoutNotification(completedTitle))
       .catch(() => undefined);
+  }
+
+  if (completedLogicalDate) {
+    try {
+      const { revertSpontaneousRestDayForDate } = await import(
+        '@/features/planner/planRepo'
+      );
+      const revertResult = await revertSpontaneousRestDayForDate(
+        userId,
+        completedLogicalDate,
+        nowMs,
+        { skipSync: true },
+      );
+      if (
+        revertResult.revertedCount > 0 &&
+        isPlanUnlinked &&
+        completedTemplateId &&
+        revertResult.restoredSlot &&
+        revertResult.restoredSlot.templateId === completedTemplateId &&
+        revertResult.restoredSlot.revisionId !== null &&
+        revertResult.restoredSlot.slotIndex !== null
+      ) {
+        const revId = revertResult.restoredSlot.revisionId;
+        const slotIdx = revertResult.restoredSlot.slotIndex;
+        await runInTransaction(async () => {
+          const freshRows = await db
+            .select()
+            .from(workoutSessions)
+            .where(
+              and(
+                eq(workoutSessions.id, sessionId),
+                eq(workoutSessions.userId, userId),
+                isNull(workoutSessions.deletedAt),
+              ),
+            )
+            .limit(1);
+          const fresh = freshRows[0];
+          if (!fresh) return;
+          const linkTs = nextMonotonicUpdatedAt(fresh.updatedAt, nowMs);
+          await db
+            .update(workoutSessions)
+            .set({
+              planRevisionId: revId,
+              planSlotIndex: slotIdx,
+              updatedAt: linkTs,
+            })
+            .where(eq(workoutSessions.id, sessionId));
+          await enqueueOutboxItem(db, {
+            userId,
+            tableName: 'workout_sessions',
+            recordId: fresh.id,
+            operation: 'upsert',
+            structural: true,
+            nowMs: linkTs,
+            row: sessionToRow(fresh, {
+              plan_revision_id: revId,
+              plan_slot_index: slotIdx,
+              updated_at: linkTs,
+            }),
+          });
+        });
+      }
+    } catch {
+      // Non-fatal: workout completion must never fail if planner undo fails.
+    }
   }
 
   userStateStorage.remove(MMKV_KEYS.userState.activeSessionId);

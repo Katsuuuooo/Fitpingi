@@ -83,6 +83,10 @@ export {
   type RulerPickerProps,
 } from './RulerPicker';
 export {
+  ScheduleChangeGraphic,
+  type ScheduleChangeGraphicProps,
+} from './ScheduleChangeGraphic';
+export {
   SegmentedSwitch,
   type SegmentedOption,
   type SegmentedSwitchProps,

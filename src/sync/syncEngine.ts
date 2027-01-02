@@ -82,9 +82,87 @@ class SyncCancelledError extends Error {
   }
 }
 
+export type SyncEvent =
+  | { type: 'start'; userId: string }
+  | { type: 'complete'; userId: string; result: SyncRunResult }
+  | { type: 'error'; userId: string; error: unknown };
+
+const syncEventListeners = new Set<(event: SyncEvent) => void>();
+
+/**
+ * Subscribes to background and manual sync lifecycle events so AuthProvider
+ * and screens (e.g. Heute calendar) update automatically without manual refresh.
+ */
+export function subscribeSyncEvents(listener: (event: SyncEvent) => void): () => void {
+  syncEventListeners.add(listener);
+  return () => {
+    syncEventListeners.delete(listener);
+  };
+}
+
+function emitSyncEvent(event: SyncEvent): void {
+  for (const listener of syncEventListeners) {
+    try {
+      listener(event);
+    } catch {
+      // Listener errors must never break the sync engine.
+    }
+  }
+}
+
 let syncEpoch = 0;
 let activeSync: ActiveSyncEntry | null = null;
 const completedInitialHookUsers = new Set<string>();
+let delayedSyncTimer: ReturnType<typeof setTimeout> | null = null;
+let delayedSyncAtMs: number | null = null;
+let delayedSyncUserId: string | null = null;
+
+function clearDelayedBackgroundSync(): void {
+  if (delayedSyncTimer !== null) {
+    clearTimeout(delayedSyncTimer);
+    delayedSyncTimer = null;
+  }
+  delayedSyncAtMs = null;
+  delayedSyncUserId = null;
+}
+
+function scheduleDelayedBackgroundSync(
+  userId: string,
+  targetAtMs: number,
+  hooks?: SyncHooks,
+): void {
+  const nowMs = Date.now();
+  const rawDelay = Math.max(50, targetAtMs - nowMs + 50);
+  // Only auto-schedule short debounce/backoff windows (up to 60s) to avoid
+  // spinning timers indefinitely while offline.
+  if (rawDelay > 60_000) {
+    return;
+  }
+  if (
+    delayedSyncTimer !== null &&
+    delayedSyncUserId === userId &&
+    delayedSyncAtMs !== null &&
+    delayedSyncAtMs <= targetAtMs
+  ) {
+    return;
+  }
+  clearDelayedBackgroundSync();
+  delayedSyncUserId = userId;
+  delayedSyncAtMs = targetAtMs;
+  const timer = setTimeout(() => {
+    delayedSyncTimer = null;
+    delayedSyncAtMs = null;
+    delayedSyncUserId = null;
+    if (getActiveUserId() === userId) {
+      triggerBackgroundSync(userId, hooks);
+    }
+  }, rawDelay);
+  const maybeTimer = timer as unknown as { unref?: () => void };
+  if (maybeTimer && typeof maybeTimer.unref === 'function') {
+    maybeTimer.unref();
+  }
+  delayedSyncTimer = timer;
+}
 
 function getActiveUserId(): string | null {
   const value = userStateStorage.getString(MMKV_KEYS.userState.activeUserId);
@@ -139,6 +217,7 @@ function getAffectedRowCount(result: unknown): number {
  */
 export async function invalidateAndDrainActiveSync(): Promise<void> {
   syncEpoch += 1;
+  clearDelayedBackgroundSync();
   completedInitialHookUsers.clear();
   const current = activeSync;
   if (!current) {
@@ -1402,33 +1481,73 @@ export async function pullTables(
  * so overlapping sync requests for the same active user share one run, while
  * user switches or account lifecycle invalidations never reuse a stale promise.
  */
+async function maybeScheduleNextOutboxFlush(
+  userId: string,
+  epoch: number,
+  hooks?: SyncHooks,
+): Promise<void> {
+  if (isStale(userId, epoch) || !getSupabaseClientOrNull()) {
+    return;
+  }
+  try {
+    const row = await sqliteDb.getFirstAsync<{
+      next_ready_at: number | null;
+    }>(
+      `SELECT MIN(MAX(available_at_ms, next_retry_at_ms)) AS next_ready_at
+       FROM sync_outbox
+       WHERE user_id = ?
+         AND status = 'pending'`,
+      userId,
+    );
+    const nextReadyAt = row?.next_ready_at;
+    if (typeof nextReadyAt === 'number' && Number.isFinite(nextReadyAt)) {
+      scheduleDelayedBackgroundSync(userId, nextReadyAt, hooks);
+    }
+  } catch {
+    // Non-fatal: manual sync or next write will retry.
+  }
+}
+
 export async function runFullSync(
   userId: string,
   hooks?: SyncHooks,
 ): Promise<SyncRunResult> {
   return runExclusiveSyncTask(userId, 'full', true, async (epoch) => {
-    const pushOutcome = await pushOutboxInternal(userId, epoch);
-    if (pushOutcome.cancelled) {
-      return {
-        userId,
-        cancelled: true,
-        push: pushOutcome.result,
-        pull: emptyPullResult('cancelled', true),
-      };
-    }
+    emitSyncEvent({ type: 'start', userId });
+    try {
+      const pushOutcome = await pushOutboxInternal(userId, epoch);
+      if (pushOutcome.cancelled) {
+        const result: SyncRunResult = {
+          userId,
+          cancelled: true,
+          push: pushOutcome.result,
+          pull: emptyPullResult('cancelled', true),
+        };
+        emitSyncEvent({ type: 'complete', userId, result });
+        return result;
+      }
 
-    const pullOutcome = await pullTablesInternal(userId, epoch, hooks);
-    if (!pullOutcome.cancelled) {
-      void import('@/features/workouts/communityExerciseService')
-        .then((mod) => mod.syncCommunityExercises())
-        .catch(() => undefined);
+      const pullOutcome = await pullTablesInternal(userId, epoch, hooks);
+      if (!pullOutcome.cancelled) {
+        void import('@/features/workouts/communityExerciseService')
+          .then((mod) => mod.syncCommunityExercises())
+          .catch(() => undefined);
+      }
+      const result: SyncRunResult = {
+        userId,
+        cancelled: pullOutcome.cancelled,
+        push: pushOutcome.result,
+        pull: pullOutcome.result,
+      };
+      emitSyncEvent({ type: 'complete', userId, result });
+      if (!result.cancelled && !result.push.skipped) {
+        void maybeScheduleNextOutboxFlush(userId, epoch, hooks);
+      }
+      return result;
+    } catch (error) {
+      emitSyncEvent({ type: 'error', userId, error });
+      throw error;
     }
-    return {
-      userId,
-      cancelled: pullOutcome.cancelled,
-      push: pushOutcome.result,
-      pull: pullOutcome.result,
-    };
   });
 }
 

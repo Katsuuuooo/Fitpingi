@@ -28,8 +28,10 @@ import {
 } from '@/sync/supabaseClient';
 import {
   runFullSync,
+  subscribeSyncEvents,
   triggerBackgroundSync,
   type SyncHooks,
+  type SyncRunResult,
 } from '@/sync/syncEngine';
 
 const DEFAULT_SYNC_HOOKS: SyncHooks = {
@@ -135,14 +137,8 @@ export function AuthProvider({ children }: AuthProviderProps) {
     [],
   );
 
-  const syncNow = useCallback(async (): Promise<void> => {
-    const activeId = getActiveUserId();
-    if (!activeId) {
-      return;
-    }
-    setIsSyncing(true);
-    try {
-      const result = await runFullSync(activeId, DEFAULT_SYNC_HOOKS);
+  const applySyncRunResult = useCallback(
+    (activeId: string, result: SyncRunResult) => {
       if (
         result.cancelled ||
         result.userId !== activeId ||
@@ -163,6 +159,41 @@ export function AuthProvider({ children }: AuthProviderProps) {
       } else {
         setLastSyncError(null);
       }
+    },
+    [],
+  );
+
+  // Automatically mirror background sync lifecycle into AuthContext state so
+  // screens (Heute, Settings) never stay stuck showing stale "Ungesynct" banners.
+  useEffect(() => {
+    return subscribeSyncEvents((event) => {
+      const activeId = getActiveUserId();
+      if (!activeId || event.userId !== activeId) {
+        return;
+      }
+      if (event.type === 'start') {
+        setIsSyncing(true);
+      } else if (event.type === 'complete') {
+        setIsSyncing(false);
+        applySyncRunResult(activeId, event.result);
+        void refreshPendingOutboxCount(activeId);
+      } else if (event.type === 'error') {
+        setIsSyncing(false);
+        setLastSyncError('Offline – lokale Daten bleiben erhalten.');
+        void refreshPendingOutboxCount(activeId);
+      }
+    });
+  }, [applySyncRunResult, refreshPendingOutboxCount]);
+
+  const syncNow = useCallback(async (): Promise<void> => {
+    const activeId = getActiveUserId();
+    if (!activeId) {
+      return;
+    }
+    setIsSyncing(true);
+    try {
+      const result = await runFullSync(activeId, DEFAULT_SYNC_HOOKS);
+      applySyncRunResult(activeId, result);
     } catch {
       // Offline-first: never block or log out user on sync/network failures.
       if (getActiveUserId() === activeId) {
@@ -174,7 +205,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
         await refreshPendingOutboxCount(activeId);
       }
     }
-  }, [refreshPendingOutboxCount]);
+  }, [applySyncRunResult, refreshPendingOutboxCount]);
 
   // Boot sequence: initialize encrypted auth store and restore offline `activeUserId`.
   useEffect(() => {

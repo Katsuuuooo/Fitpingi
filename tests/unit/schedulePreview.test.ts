@@ -50,6 +50,45 @@ describe('schedulePreview', () => {
 
     const back = previewShiftCycleSchedule(baseContext, '2026-12-21', 1, 4);
     expect(back[0]!.after.slotType).toBe('rest');
+    expect(back[0]!.after.status).toBe('rest_planned');
     expect(back[2]!.after.templateId).toBe('push');
+  });
+
+  it('Option A: rotiert +1 ohne Lücke und ergänzt am Anfang/Ende sinnvoll aus dem Zyklus', () => {
+    const pplContext: PlannerContext = {
+      ...baseContext,
+      revisions: [
+        {
+          ...baseContext.revisions[0]!,
+          slots: [
+            { id: 'p0', planRevisionId: 'rev-1', slotIndex: 0, slotType: 'workout', templateId: 'push' },
+            { id: 'p1', planRevisionId: 'rev-1', slotIndex: 1, slotType: 'workout', templateId: 'pull' },
+            { id: 'p2', planRevisionId: 'rev-1', slotIndex: 2, slotType: 'workout', templateId: 'legs' },
+            { id: 'p3', planRevisionId: 'rev-1', slotIndex: 3, slotType: 'rest', templateId: null },
+          ],
+        },
+      ],
+      templateNames: { push: 'Push', pull: 'Pull', legs: 'Legs' },
+    };
+
+    // +1: Mo (Push) -> Di (Push), frei werdender Mo wird mit vorherigem Slot (Rest) gefüllt
+    const shiftedBack = previewShiftCycleSchedule(pplContext, '2026-12-21', 1, 5);
+    expect(shiftedBack.map((d) => d.after.templateId ?? d.after.status)).toEqual([
+      'rest_planned',
+      'push',
+      'pull',
+      'legs',
+      'rest_planned',
+    ]);
+
+    // -1: alle Tage 1 vor, letzter Slot wird nach Zyklus-Reihenfolge ergänzt
+    const shiftedFwd = previewShiftCycleSchedule(pplContext, '2026-12-21', -1, 5);
+    expect(shiftedFwd.map((d) => d.after.templateId ?? d.after.status)).toEqual([
+      'pull',
+      'legs',
+      'rest_planned',
+      'push',
+      'pull',
+    ]);
   });
 });

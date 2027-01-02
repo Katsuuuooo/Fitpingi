@@ -327,19 +327,27 @@ export function resolveBaseSlotForDate(
     }
 
     if (days > 0) {
-      const gapEnd = addIsoDays(origin, days);
-      if (date >= origin && date < gapEnd) {
-        return {
-          kind: 'gap',
-          revisionId: rev.id,
-          revisionNumber: rev.revisionNumber,
-          plannedTimeLocal: rev.plannedTimeLocal,
-          gapKind: ov.overrideType === 'auto_shift' ? 'auto_shifted' : 'manual_rest',
-          override: ov,
-        };
-      }
-      if (date >= gapEnd) {
-        cumulativeShift += days;
+      if (ov.overrideType === 'pull_forward') {
+        // Pure cycle rotation (+days): shift existing days forward in calendar
+        // and fill the freed slot(s) from the preceding cycle slot (no gap).
+        if (date >= origin) {
+          cumulativeShift += days;
+        }
+      } else {
+        const gapEnd = addIsoDays(origin, days);
+        if (date >= origin && date < gapEnd) {
+          return {
+            kind: 'gap',
+            revisionId: rev.id,
+            revisionNumber: rev.revisionNumber,
+            plannedTimeLocal: rev.plannedTimeLocal,
+            gapKind: ov.overrideType === 'auto_shift' ? 'auto_shifted' : 'manual_rest',
+            override: ov,
+          };
+        }
+        if (date >= gapEnd) {
+          cumulativeShift += days;
+        }
       }
     } else {
       // Negative shift (`pull_forward`): shift cycle forward from `origin`.

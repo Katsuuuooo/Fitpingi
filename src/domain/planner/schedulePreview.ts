@@ -86,7 +86,7 @@ export function previewShiftCycleSchedule(
     trainingPlanId: context.trainingPlanId,
     revisionId: rev.id,
     logicalDate: todayIso,
-    overrideType: shiftDays < 0 ? 'pull_forward' : 'manual_shift',
+    overrideType: 'pull_forward',
     originDate: todayIso,
     shiftDays,
     swappedWithDate: null,

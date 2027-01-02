@@ -15,11 +15,12 @@ import {
   Moon,
   Pencil,
   Play,
+  RefreshCw,
   RotateCcw,
   SkipForward,
   Utensils,
 } from 'lucide-react-native';
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { ScrollView } from 'react-native-gesture-handler';
 
@@ -28,6 +29,7 @@ import {
   BottomSheetShell,
   DynamicCalendarList,
   HairlineCard,
+  ScheduleChangeGraphic,
   SegmentedSwitch,
   StatusBanner,
   type BottomSheetModalHandle as BottomSheetModal,
@@ -63,6 +65,7 @@ import {
   createOneOffSwapOverride,
   getActivePlanContext,
   moveCalendarDayInRange,
+  revertSpontaneousRestDayForDate,
   shiftCycleByDays,
   syncAutoShiftIfNeeded,
   undoAutoShift,
@@ -74,6 +77,7 @@ import {
   listSupplementReminders,
   toggleSupplementTakenToday,
 } from '@/features/reminders/reminderService';
+import { subscribeActiveWorkoutChanged } from '@/features/workouts/activeWorkoutEvents';
 import { promptFinishActiveWorkout } from '@/features/workouts/finishWorkoutFlow';
 import {
   listTemplates,
@@ -86,6 +90,7 @@ import {
   type ActiveSessionDetail,
 } from '@/features/workouts/workoutRepo';
 import { isSessionPendingStart } from '@/storage/mmkv';
+import { subscribeSyncEvents } from '@/sync/syncEngine';
 import {
   MIN_TOUCH_TARGET,
   radii,
@@ -128,7 +133,7 @@ function getStatusLabel(status: ScheduledDayStatus): string {
     case 'missed':
       return 'Verpasst';
     case 'skipped':
-      return 'Übersprungen';
+      return 'Spontaner Rest Day';
     case 'unscheduled':
     default:
       return 'Nicht geplant';
@@ -160,7 +165,8 @@ const EMPTY_NUTRITION_SUMMARY: NutritionDaySummary = {
 
 export default function TodayScreen() {
   const { tokens } = useTheme();
-  const { userId, pendingOutboxCount, refreshPendingOutboxCount } = useAuth();
+  const { userId, isSyncing, pendingOutboxCount, refreshPendingOutboxCount } =
+    useAuth();
   const router = useRouter();
 
   const restSheetRef = useRef<BottomSheetModal>(null);
@@ -350,6 +356,32 @@ export default function TodayScreen() {
     }, [applyResolvedPlan, refreshPendingOutboxCount, userId]),
   );
 
+  // Auto-refresh Heute tab & calendar whenever background sync pulls changes
+  // or when a workout completes/discards (e.g. spontaneous rest day auto-undo).
+  useEffect(() => {
+    if (!userId) {
+      return;
+    }
+    const unsubSync = subscribeSyncEvents((event) => {
+      if (event.userId !== userId || event.type !== 'complete') {
+        return;
+      }
+      if (event.result.cancelled) {
+        return;
+      }
+      if (event.result.pull.pulled > 0 || event.result.push.pushed > 0) {
+        void loadTodayState({ checkAutoShift: false });
+      }
+    });
+    const unsubWorkout = subscribeActiveWorkoutChanged(() => {
+      void loadTodayState({ checkAutoShift: false });
+    });
+    return () => {
+      unsubSync();
+      unsubWorkout();
+    };
+  }, [loadTodayState, userId]);
+
   const handleToggleSupplementToday = useCallback(
     (supplementId: string) => {
       const next = toggleSupplementTakenToday(supplementId, logicalDate);
@@ -495,8 +527,8 @@ export default function TodayScreen() {
         await loadTodayState({ checkAutoShift: false });
         setActionNotice(
           mode === 'shift_plus_one'
-            ? 'Zyklus um 1 Tag verschoben.'
-            : 'Heutiges Training übersprungen.',
+            ? 'Spontaner Rest Day eingetragen (+1 Tag verschoben).'
+            : 'Spontaner Rest Day eingetragen (Training übersprungen).',
         );
       } catch (error: unknown) {
         setActionError(
@@ -511,6 +543,30 @@ export default function TodayScreen() {
     [loadTodayState, logicalDate, userId],
   );
 
+  const handleUndoSpontaneousRest = useCallback(async () => {
+    if (!userId) {
+      return;
+    }
+    setBusy(true);
+    setActionError(null);
+    setActionNotice(null);
+    try {
+      const result = await revertSpontaneousRestDayForDate(userId, logicalDate);
+      await loadTodayState({ checkAutoShift: false });
+      if (result.revertedCount > 0) {
+        setActionNotice('Spontaner Rest Day rückgängig gemacht.');
+      }
+    } catch (error: unknown) {
+      setActionError(
+        error instanceof Error
+          ? error.message
+          : 'Rest Day konnte nicht rückgängig gemacht werden.',
+      );
+    } finally {
+      setBusy(false);
+    }
+  }, [loadTodayState, logicalDate, userId]);
+
   const handleMoveCalendarDay = useCallback(
     async (fromIdx: number, toIdx: number) => {
       const source = weekDays[fromIdx];
@@ -524,8 +580,7 @@ export default function TodayScreen() {
       try {
         const dates = weekDays.map((d) => d.date);
         await moveCalendarDayInRange(userId, dates, fromIdx, toIdx);
-        const refreshed = await getActivePlanContext(userId, logicalDate);
-        applyResolvedPlan(refreshed, logicalDate);
+        await loadTodayState({ checkAutoShift: false });
       } catch (err: unknown) {
         setActionError(
           err instanceof Error
@@ -536,7 +591,7 @@ export default function TodayScreen() {
         setBusy(false);
       }
     },
-    [applyResolvedPlan, logicalDate, userId, weekDays],
+    [loadTodayState, userId, weekDays],
   );
 
   const handleConfirmPullSelection = useCallback(async () => {
@@ -553,8 +608,8 @@ export default function TodayScreen() {
       } else {
         await shiftCycleByDays(userId, logicalDate, choice.shiftDays);
       }
+      await loadTodayState({ checkAutoShift: false });
       const refreshed = await getActivePlanContext(userId, logicalDate);
-      applyResolvedPlan(refreshed, logicalDate);
       const resolvedToday = refreshed
         ? resolveScheduledDay(logicalDate, refreshed.context, logicalDate)
         : null;
@@ -563,13 +618,14 @@ export default function TodayScreen() {
           `Heute mit ${formatWeekdayShortDe(choice.targetDate)} ${formatShortDateDe(choice.targetDate)} getauscht.`,
         );
       } else {
-        const dir = choice.shiftDays < 0 ? 'vorgezogen' : 'zurückgeschoben';
+        const dir = choice.shiftDays < 0 ? 'vorgezogen' : 'weiter geschoben';
         const abs = Math.abs(choice.shiftDays);
         setActionNotice(
           `Zyklus um ${abs} ${abs === 1 ? 'Tag' : 'Tage'} ${dir}.`,
         );
       }
       if (
+        choice.kind === 'swap' &&
         !activeSession &&
         resolvedToday?.slotType === 'workout' &&
         resolvedToday.templateId
@@ -587,7 +643,7 @@ export default function TodayScreen() {
     } finally {
       setBusy(false);
     }
-  }, [activeSession, applyResolvedPlan, logicalDate, pullSelection, userId]);
+  }, [activeSession, loadTodayState, logicalDate, pullSelection, userId]);
 
   const getStatusBadgeColors = (status: ScheduledDayStatus) => {
     switch (status) {
@@ -703,16 +759,25 @@ export default function TodayScreen() {
         </View>
 
         {pendingOutboxCount > 0 ? (
-          <StatusBanner
-            variant="warning"
-            icon={AlertTriangle}
-            label="Ungesynct"
-            description={
-              pendingOutboxCount === 1
-                ? '1 lokale Änderung wartet auf Synchronisierung.'
-                : `${pendingOutboxCount} lokale Änderungen warten auf Synchronisierung.`
-            }
-          />
+          isSyncing ? (
+            <StatusBanner
+              variant="info"
+              icon={RefreshCw}
+              label="Synchronisiere"
+              description="Änderungen werden automatisch abgeglichen…"
+            />
+          ) : (
+            <StatusBanner
+              variant="warning"
+              icon={AlertTriangle}
+              label="Ungesynct"
+              description={
+                pendingOutboxCount === 1
+                  ? '1 lokale Änderung wartet auf automatische Synchronisierung.'
+                  : `${pendingOutboxCount} lokale Änderungen warten auf automatische Synchronisierung.`
+              }
+            />
+          )
         ) : null}
 
         {actionError ? (
@@ -1259,6 +1324,16 @@ export default function TodayScreen() {
                     />
                     <ActionButton
                       variant="secondary"
+                      icon={ArrowLeftRight}
+                      label="Tag tauschen / Zyklus schieben"
+                      disabled={busy}
+                      onPress={() => {
+                        setPullSelection(null);
+                        pullSheetRef.current?.present();
+                      }}
+                    />
+                    <ActionButton
+                      variant="secondary"
                       icon={Dumbbell}
                       label="Freies Training starten"
                       disabled={busy}
@@ -1302,6 +1377,16 @@ export default function TodayScreen() {
                     />
                     <ActionButton
                       variant="secondary"
+                      icon={ArrowLeftRight}
+                      label="Tag tauschen / Zyklus schieben"
+                      disabled={busy}
+                      onPress={() => {
+                        setPullSelection(null);
+                        pullSheetRef.current?.present();
+                      }}
+                    />
+                    <ActionButton
+                      variant="secondary"
                       icon={Dumbbell}
                       label="Freies Training starten"
                       disabled={busy}
@@ -1319,18 +1404,30 @@ export default function TodayScreen() {
                   </View>
                 ) : (
                   <View style={styles.actionsStack}>
-                    {nextWorkout && nextWorkout.templateId ? (
+                    {todayDay.status === 'manual_rest' ||
+                    todayDay.status === 'skipped' ? (
                       <ActionButton
-                        variant="primary"
-                        icon={FastForward}
-                        label="Nächstes Training vorziehen"
+                        variant="secondary"
+                        icon={RotateCcw}
+                        label="Spontanen Rest Day rückgängig"
                         disabled={busy}
-                        onPress={() => {
-                          setPullSelection(null);
-                          pullSheetRef.current?.present();
-                        }}
+                        onPress={() => void handleUndoSpontaneousRest()}
                       />
                     ) : null}
+                    <ActionButton
+                      variant="primary"
+                      icon={FastForward}
+                      label={
+                        nextWorkout && nextWorkout.templateId
+                          ? 'Nächstes Training vorziehen'
+                          : 'Tag tauschen / Zyklus schieben'
+                      }
+                      disabled={busy}
+                      onPress={() => {
+                        setPullSelection(null);
+                        pullSheetRef.current?.present();
+                      }}
+                    />
                     <ActionButton
                       variant="secondary"
                       icon={Dumbbell}
@@ -1482,6 +1579,29 @@ export default function TodayScreen() {
                 accessibilityLabel="Planansicht umschalten"
               />
 
+              <View style={styles.quickShiftRow}>
+                <ActionButton
+                  variant="secondary"
+                  label="−1 Tag vor"
+                  disabled={busy}
+                  onPress={() => {
+                    setPullSelection({ kind: 'shift', shiftDays: -1 });
+                    pullSheetRef.current?.present();
+                  }}
+                  style={styles.flexOne}
+                />
+                <ActionButton
+                  variant="secondary"
+                  label="+1 Tag weiter"
+                  disabled={busy}
+                  onPress={() => {
+                    setPullSelection({ kind: 'shift', shiftDays: 1 });
+                    pullSheetRef.current?.present();
+                  }}
+                  style={styles.flexOne}
+                />
+              </View>
+
               {viewMode === 'calendar' ? (
                 <View style={styles.rowsList}>
                   <Text style={[typography.caption, { color: tokens.inkMuted }]}>
@@ -1630,7 +1750,7 @@ export default function TodayScreen() {
       <BottomSheetShell
         ref={pullSheetRef}
         title={
-          pullSelection ? 'Vorschau bestätigen' : 'Nächstes Training vorziehen'
+          pullSelection ? 'Vorschau bestätigen' : 'Tauschen oder Zyklus schieben'
         }
       >
         {pullSelection && planData ? (
@@ -1640,77 +1760,36 @@ export default function TodayScreen() {
                 ? `Tausch: Heute ↔ ${formatWeekdayShortDe(pullSelection.targetDate)} ${formatShortDateDe(pullSelection.targetDate)}`
                 : pullSelection.shiftDays < 0
                   ? `Zyklus um ${Math.abs(pullSelection.shiftDays)} ${Math.abs(pullSelection.shiftDays) === 1 ? 'Tag' : 'Tage'} vorziehen`
-                  : `Zyklus um ${pullSelection.shiftDays} ${pullSelection.shiftDays === 1 ? 'Tag' : 'Tage'} zurückschieben`}
+                  : `Zyklus um ${pullSelection.shiftDays} ${pullSelection.shiftDays === 1 ? 'Tag' : 'Tage'} weiter schieben`}
             </Text>
 
-            <View style={{ gap: 6 }}>
-              {(pullSelection.kind === 'swap'
-                ? previewSwapSchedule(
-                    planData.context,
-                    logicalDate,
-                    pullSelection.targetDate,
-                    7,
-                  )
-                : previewShiftCycleSchedule(
-                    planData.context,
-                    logicalDate,
-                    pullSelection.shiftDays,
-                    7,
-                  )
-              ).map((item) => {
-                const labelAfter =
-                  item.after.slotType === 'workout'
-                    ? (item.after.templateName ?? 'Training')
-                    : 'Rest Day';
-                const labelBefore =
-                  item.before.slotType === 'workout'
-                    ? (item.before.templateName ?? 'Training')
-                    : 'Rest Day';
-                return (
-                  <View
-                    key={item.date}
-                    style={[
-                      styles.sheetOptionRow,
-                      {
-                        paddingVertical: spacing.xs,
-                        backgroundColor: item.changed
-                          ? tokens.accent.accentSubtleBg
-                          : tokens.inset,
-                        borderColor: item.changed
-                          ? tokens.accent.accentBorder
-                          : tokens.hairlineStrong,
-                      },
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        typography.monoCaption,
-                        { color: tokens.ink, width: 64 },
-                      ]}
-                    >
-                      {formatWeekdayShortDe(item.date)}{' '}
-                      {formatShortDateDe(item.date)}
-                    </Text>
-                    <Text
-                      style={[
-                        styles.bodySm,
-                        {
-                          flex: 1,
-                          color: item.changed
-                            ? tokens.accent.accentText
-                            : tokens.inkSecondary,
-                        },
-                      ]}
-                      numberOfLines={1}
-                    >
-                      {item.changed
-                        ? `${labelBefore} → ${labelAfter}`
-                        : labelAfter}
-                    </Text>
-                  </View>
-                );
-              })}
-            </View>
+            <ScheduleChangeGraphic
+              mode={pullSelection.kind}
+              previewDays={
+                pullSelection.kind === 'swap'
+                  ? previewSwapSchedule(
+                      planData.context,
+                      logicalDate,
+                      pullSelection.targetDate,
+                      7,
+                    )
+                  : previewShiftCycleSchedule(
+                      planData.context,
+                      logicalDate,
+                      pullSelection.shiftDays,
+                      7,
+                    )
+              }
+              todayDate={logicalDate}
+              targetDate={
+                pullSelection.kind === 'swap'
+                  ? pullSelection.targetDate
+                  : undefined
+              }
+              shiftDays={
+                pullSelection.kind === 'shift' ? pullSelection.shiftDays : 0
+              }
+            />
 
             <View style={{ flexDirection: 'row', gap: spacing.xs }}>
               <ActionButton
@@ -1731,54 +1810,94 @@ export default function TodayScreen() {
         ) : (
           <View style={styles.sheetOptions}>
             <Text style={[typography.caption, { color: tokens.inkMuted }]}>
-              MIT TRAININGSTAG TAUSCHEN
+              MIT TAG TAUSCHEN (INKL. REST DAYS)
             </Text>
-            {planData
-              ? resolveScheduleRange(
-                  addIsoDays(logicalDate, 1),
-                  addIsoDays(logicalDate, 13),
-                  planData.context,
-                  logicalDate,
-                )
-                  .filter((d) => d.slotType === 'workout' && d.templateId)
-                  .slice(0, 6)
-                  .map((day) => (
-                    <Pressable
-                      key={day.date}
-                      accessibilityRole="button"
-                      accessibilityLabel={`Mit ${formatWeekdayShortDe(day.date)} ${formatShortDateDe(day.date)} (${day.templateName ?? 'Training'}) tauschen`}
-                      onPress={() =>
-                        setPullSelection({ kind: 'swap', targetDate: day.date })
-                      }
-                      style={({ pressed }) => [
-                        styles.sheetOptionRow,
-                        {
-                          backgroundColor: tokens.inset,
-                          borderColor: tokens.hairlineStrong,
-                          opacity: pressed ? 0.8 : 1,
-                        },
-                      ]}
-                    >
-                      <ArrowLeftRight
-                        size={18}
-                        strokeWidth={1.75}
-                        color={tokens.accent.accentText}
-                      />
-                      <View style={styles.flexOne}>
-                        <Text
-                          style={[
-                            styles.sheetOptionTitle,
-                            { color: tokens.inkBlack },
+            <ScrollView
+              style={styles.swapTargetsScroll}
+              contentContainerStyle={styles.rowsList}
+              nestedScrollEnabled
+            >
+              {planData
+                ? resolveScheduleRange(
+                    addIsoDays(logicalDate, 1),
+                    addIsoDays(logicalDate, 10),
+                    planData.context,
+                    logicalDate,
+                  )
+                    .filter((d) => d.status !== 'unscheduled')
+                    .slice(0, 7)
+                    .map((day) => {
+                      const isWorkout = day.slotType === 'workout' && Boolean(day.templateId);
+                      const isSpontaneous =
+                        day.status === 'manual_rest' || day.status === 'skipped';
+                      const dayLabel = isWorkout
+                        ? (day.templateName ?? 'Training')
+                        : isSpontaneous
+                          ? 'Spontaner Rest Day'
+                          : 'Rest Day';
+                      return (
+                        <Pressable
+                          key={day.date}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Mit ${formatWeekdayShortDe(day.date)} ${formatShortDateDe(day.date)} (${dayLabel}) tauschen`}
+                          onPress={() =>
+                            setPullSelection({ kind: 'swap', targetDate: day.date })
+                          }
+                          style={({ pressed }) => [
+                            styles.sheetOptionRow,
+                            {
+                              backgroundColor: isSpontaneous
+                                ? tokens.semantic.warning.subtleBg
+                                : tokens.inset,
+                              borderColor: isSpontaneous
+                                ? tokens.semantic.warning.border
+                                : tokens.hairlineStrong,
+                              opacity: pressed ? 0.8 : 1,
+                            },
                           ]}
                         >
-                          {formatWeekdayShortDe(day.date)}{' '}
-                          {formatShortDateDe(day.date)} ·{' '}
-                          {day.templateName ?? 'Training'}
-                        </Text>
-                      </View>
-                    </Pressable>
-                  ))
-              : null}
+                          {isWorkout ? (
+                            <Dumbbell
+                              size={18}
+                              strokeWidth={1.75}
+                              color={tokens.accent.accentText}
+                            />
+                          ) : (
+                            <Moon
+                              size={18}
+                              strokeWidth={1.75}
+                              color={
+                                isSpontaneous
+                                  ? tokens.semantic.warning.fg
+                                  : tokens.inkSecondary
+                              }
+                            />
+                          )}
+                          <View style={styles.flexOne}>
+                            <Text
+                              style={[
+                                styles.sheetOptionTitle,
+                                {
+                                  color: isSpontaneous
+                                    ? tokens.semantic.warning.fg
+                                    : tokens.inkBlack,
+                                },
+                              ]}
+                            >
+                              {formatWeekdayShortDe(day.date)}{' '}
+                              {formatShortDateDe(day.date)} · {dayLabel}
+                            </Text>
+                          </View>
+                          <ArrowLeftRight
+                            size={15}
+                            strokeWidth={1.75}
+                            color={tokens.inkMuted}
+                          />
+                        </Pressable>
+                      );
+                    })
+                : null}
+            </ScrollView>
 
             <Text
               style={[
@@ -1799,7 +1918,7 @@ export default function TodayScreen() {
               />
               <ActionButton
                 variant="secondary"
-                label="+1 Tag zurück"
+                label="+1 Tag weiter"
                 onPress={() =>
                   setPullSelection({ kind: 'shift', shiftDays: 1 })
                 }
@@ -1837,7 +1956,7 @@ export default function TodayScreen() {
                     Gesamten Zyklus um {pullForwardDeltaLabel} vorziehen
                   </Text>
                   <Text style={[styles.bodySm, { color: tokens.inkSecondary }]}>
-                    Vorschau der nächsten 7 Tage vor dem Bestätigen.
+                    Grafische Vorschau der nächsten 7 Tage vor dem Bestätigen.
                   </Text>
                 </View>
               </Pressable>
@@ -2108,6 +2227,13 @@ const styles = StyleSheet.create({
   },
   scheduleSection: {
     gap: spacing.sm,
+  },
+  quickShiftRow: {
+    flexDirection: 'row',
+    gap: spacing.xs,
+  },
+  swapTargetsScroll: {
+    maxHeight: 280,
   },
   rowsList: {
     gap: spacing.xs,
