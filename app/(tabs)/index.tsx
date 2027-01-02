@@ -21,8 +21,7 @@ import {
   Utensils,
 } from 'lucide-react-native';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { ScrollView } from 'react-native-gesture-handler';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import {
   ActionButton,
@@ -36,6 +35,7 @@ import {
 } from '@/components/ui';
 import { formatWeekdayLongDe } from '@/components/ui/DynamicCalendarList';
 import { getCurrentLogicalDate } from '@/domain/date/logicalDate';
+import { applyOptimisticCalendarMove } from '@/domain/dnd/dragReorder';
 import {
   formatDecimalDe,
   summarizeNutritionDay,
@@ -574,14 +574,16 @@ export default function TodayScreen() {
       if (!userId || !source || !target || fromIdx === toIdx) {
         return;
       }
+      const dates = weekDays.map((d) => d.date);
+      setWeekDays((prev) => applyOptimisticCalendarMove(prev, fromIdx, toIdx));
       setBusy(true);
       setActionError(null);
       setActionNotice(null);
       try {
-        const dates = weekDays.map((d) => d.date);
         await moveCalendarDayInRange(userId, dates, fromIdx, toIdx);
         await loadTodayState({ checkAutoShift: false });
       } catch (err: unknown) {
+        await loadTodayState({ checkAutoShift: false });
         setActionError(
           err instanceof Error
             ? err.message
@@ -1610,9 +1612,7 @@ export default function TodayScreen() {
                   <DynamicCalendarList
                     days={weekDays}
                     logicalDate={logicalDate}
-                    onMoveDay={(fromIdx, toIdx) =>
-                      void handleMoveCalendarDay(fromIdx, toIdx)
-                    }
+                    onMoveDay={handleMoveCalendarDay}
                     onDraggingChange={setCalDragging}
                   />
                 </View>

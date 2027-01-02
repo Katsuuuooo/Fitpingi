@@ -250,6 +250,31 @@ export function buildSwapChain<T>(
 }
 
 /**
+ * Applies an optimistic calendar reorder across fixed chronological dates:
+ * each slot keeps its original `date` while the scheduled day payloads shift
+ * from `fromIndex` to `toIndex` (matching `buildSwapChain` replay).
+ */
+export function applyOptimisticCalendarMove<T extends { date: string }>(
+  days: readonly T[],
+  fromIndex: number,
+  toIndex: number,
+): T[] {
+  const len = days.length;
+  if (len <= 1 || fromIndex < 0 || fromIndex >= len) {
+    return [...days];
+  }
+  const clampedTo = Math.max(0, Math.min(len - 1, toIndex));
+  if (clampedTo === fromIndex) {
+    return [...days];
+  }
+  const movedPayloads = reorderArray(days, fromIndex, clampedTo);
+  return days.map((slot, idx) => ({
+    ...movedPayloads[idx]!,
+    date: slot.date,
+  }));
+}
+
+/**
  * Pure state transition helpers for collapsing an expanded exercise card
  * when drag starts and restoring it cleanly after drop.
  */

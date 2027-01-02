@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  applyOptimisticCalendarMove,
   beginDragCollapse,
   buildSwapChain,
   computeItemShifts,
@@ -257,6 +258,33 @@ describe('dragReorder – Focus 1 (Dynamic Calendar DnD) & Focus 2 (Workout Exer
     it('stays collapsed if nothing was expanded before drag', () => {
       const state = beginDragCollapse('ex-1', null);
       expect(endDragRestore(state).nextExpandedId).toBeNull();
+    });
+  });
+
+  describe('applyOptimisticCalendarMove', () => {
+    it('keeps chronological calendar dates fixed while moving day payloads downward and upward', () => {
+      const days = [
+        { date: '2026-12-21', label: 'Push' },
+        { date: '2026-12-22', label: 'Pull' },
+        { date: '2026-12-23', label: 'Legs' },
+        { date: '2026-12-24', label: 'Rest' },
+      ];
+
+      const movedDown = applyOptimisticCalendarMove(days, 0, 2);
+      expect(movedDown).toEqual([
+        { date: '2026-12-21', label: 'Pull' },
+        { date: '2026-12-22', label: 'Legs' },
+        { date: '2026-12-23', label: 'Push' },
+        { date: '2026-12-24', label: 'Rest' },
+      ]);
+
+      const movedUp = applyOptimisticCalendarMove(days, 3, 0);
+      expect(movedUp).toEqual([
+        { date: '2026-12-21', label: 'Rest' },
+        { date: '2026-12-22', label: 'Push' },
+        { date: '2026-12-23', label: 'Pull' },
+        { date: '2026-12-24', label: 'Legs' },
+      ]);
     });
   });
 });
